@@ -4,7 +4,7 @@
 //! ```text
 //! terrazzo-wall-desktop [--out <directory>] [--demo | --server <url>]
 //!                       [--dashboard <url_path>] [--scale <number>] [--font-scale <number>]
-//!                       [--style <id>] [--layout rich] [--keep-bar]
+//!                       [--style <id>] [--layout rich] [--keep-bar] [--panel <id>]
 //!                       [step…]
 //! ```
 //!
@@ -33,6 +33,10 @@
 //! `--keep-bar` starts with the bar below the cards, as after a tap on its pin. The made-up home was
 //! recorded without it, so there cards come out narrower for it, or end below the bar.
 //!
+//! `--panel desk-1` makes it a panel Home Assistant knows, by that id: it gets a device there, and does
+//! what it is told. What is on the screen goes to whoever watches the panel in Terrazzo's app. Without it,
+//! it says nothing of itself.
+//!
 //! It fails if the panel had anything to complain about at the end of a step, other than a tap the
 //! demo refused.
 #![allow(
@@ -49,7 +53,8 @@ use std::process::ExitCode;
 use embedded_graphics::pixelcolor::Rgb565;
 use rc_device::MonoFonts;
 use rc_player::{Time, TouchEvent, TouchPhase};
-use terrazzo_wall_client::{Config, Method, Step};
+use terrazzo_wall_client::{Config, Identity, Method, Step};
+use terrazzo_wall_frames::{Finger, Sender};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
 
 use home::{Home, Server};
@@ -100,6 +105,7 @@ fn run() -> Result<bool, Failure> {
     let mut style = None;
     let mut layout = None;
     let mut keeps_bar = false;
+    let mut panel = None;
     let mut steps = Vec::new();
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
@@ -110,6 +116,7 @@ fn run() -> Result<bool, Failure> {
             "--server" => server = Some(value()?),
             "--demo" => is_demo = true,
             "--keep-bar" => keeps_bar = true,
+            "--panel" => panel = Some(value()?),
             "--scale" => scale = value()?.parse()?,
             "--style" => style = Some(value()?),
             "--layout" => layout = Some(value()?),
@@ -138,6 +145,12 @@ fn run() -> Result<bool, Failure> {
         font_scale,
         layout: layout.unwrap_or(config.layout.clone()),
         keeps_bar,
+        identity: panel.map(|id| Identity {
+            id,
+            name: "Desktop panel".into(),
+            model: "terrazzo-wall-desktop".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+        }),
         ..config
     };
     let mut desk = Desk::new(home, config);
@@ -168,11 +181,14 @@ fn run() -> Result<bool, Failure> {
 /// A panel and its home.
 struct Desk {
     panel: WallPanel<Rgb565>,
-    scale: f32,
+    scales: [f32; 2],
     screen: Screen,
     fonts: PanelFonts<MonoFonts>,
     home: Home,
     asking: Option<Method>,
+    /// For somebody who watches from afar.
+    sender: Sender,
+    finger: Option<Finger>,
     ask_at: u64,
     slowest_ms: u128,
     is_demo: bool,
@@ -182,15 +198,17 @@ struct Desk {
 
 impl Desk {
     fn new(home: Home, config: Config) -> Self {
-        let (scale, font_scale) = (config.scale, config.font_scale);
         let panel = WallPanel::new(config);
+        let scales = panel.scales();
         Self {
             panel,
-            scale,
+            scales,
             screen: Screen::new(WIDTH, HEIGHT),
-            fonts: PanelFonts::for_scale(MonoFonts, scale, font_scale),
+            fonts: PanelFonts::for_scale(MonoFonts, scales[0], scales[1]),
             home,
             asking: None,
+            sender: Sender::default(),
+            finger: None,
             ask_at: 0,
             slowest_ms: 0,
             is_demo: false,
@@ -202,7 +220,7 @@ impl Desk {
         let (name, value) = step.split_once(':').unwrap_or((step, ""));
         let middle = HEIGHT as f32 / 2.0;
         let edge = WIDTH as f32 - 5.0;
-        let far = 100.0 * self.scale;
+        let far = 100.0 * self.scales[0];
         match name {
             "swipe" => self.drag(&[(edge, middle), (edge - far, middle)]),
             "swipe-back" => self.drag(&[(5.0, middle), (5.0 + far, middle)]),
@@ -213,11 +231,9 @@ impl Desk {
             "hold" => {
                 let (x, y) = value.split_once(',').ok_or("a hold is hold:<x>,<y>")?;
                 let (x, y) = (x.parse()?, y.parse()?);
-                let phase = TouchPhase::Down;
-                self.panel.touch(TouchEvent { phase, x, y });
+                self.touch(TouchPhase::Down, x, y);
                 self.pass(HOLD_MS);
-                let phase = TouchPhase::Up;
-                self.panel.touch(TouchEvent { phase, x, y });
+                self.touch(TouchPhase::Up, x, y);
             }
             "dashboard" => {
                 if !self.panel.switch_dashboard(value) {
@@ -272,13 +288,34 @@ impl Desk {
     fn drag(&mut self, way: &[(f32, f32)]) {
         let mut phase = TouchPhase::Down;
         for &(x, y) in way {
-            self.panel.touch(TouchEvent { phase, x, y });
+            self.touch(phase, x, y);
             self.pass(3 * TICK_MS);
             phase = TouchPhase::Drag;
         }
         if let Some(&(x, y)) = way.last() {
-            let phase = TouchPhase::Up;
-            self.panel.touch(TouchEvent { phase, x, y });
+            self.touch(TouchPhase::Up, x, y);
+        }
+    }
+
+    fn touch(&mut self, phase: TouchPhase, x: f32, y: f32) {
+        self.finger = (phase != TouchPhase::Up).then_some((x as u16, y as u16));
+        self.panel.touch(TouchEvent { phase, x, y });
+    }
+
+    /// Posts what is new on the screen, if somebody watches it from afar.
+    fn send_screen(&mut self) {
+        let client = self.panel.client();
+        if !client.is_watched() {
+            self.sender = Sender::default();
+            return;
+        }
+        let Some(path) = client.frames_path() else {
+            return;
+        };
+        let pixels = self.screen.raw();
+        if let Some(frame) = self.sender.take(&pixels, WIDTH as u16, self.finger) {
+            let (status, body) = self.home.post(&path, &frame.body());
+            self.sender.sent(self.panel.posted(status, &body));
         }
     }
 
@@ -287,12 +324,18 @@ impl Desk {
         let until = self.home.now_ms() + ms;
         while self.home.now_ms() < until {
             let now = self.home.now_ms();
+            if self.scales != self.panel.scales() {
+                self.scales = self.panel.scales();
+                let [scale, font_scale] = self.scales;
+                self.fonts = PanelFonts::for_scale(MonoFonts, scale, font_scale);
+            }
             let begun = std::time::Instant::now();
             let Ok(_) = self
                 .panel
                 .draw(Time::at(now), &mut self.screen, &self.fonts, 1);
             self.slowest_ms = self.slowest_ms.max(begun.elapsed().as_millis());
 
+            self.send_screen();
             // Its answer isn't lost: the next poll asks from the same place.
             if self.asking == Some(Method::Get) && self.panel.is_waiting() {
                 self.home.give_up();
@@ -334,7 +377,7 @@ impl Desk {
             client.screen().unwrap_or("nothing"),
             (at + 1).min(count),
         );
-        for (screen, error) in client.errors() {
+        for (screen, error) in self.panel.errors() {
             println!("  {screen}: {error}");
         }
         for (card, kind) in client.left_out() {
@@ -346,7 +389,7 @@ impl Desk {
             println!("  {status}");
         }
         (status.is_empty() || is_refusal)
-            && client.errors().next().is_none()
+            && self.panel.errors().next().is_none()
             && client.screen().is_some()
     }
 }

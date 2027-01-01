@@ -33,6 +33,7 @@ directory runs the same client against the same made-up home, but draws nothing.
 | Crate | What it is | Needs the player |
 |---|---|---|
 | [`terrazzo-wall-client`](crates/terrazzo-wall-client) | The wall display API as a state machine: which request to make next, and what an answer changes on screen. `no_std`, and does no I/O itself. | no |
+| [`terrazzo-wall-frames`](crates/terrazzo-wall-frames) | Packs what changed on the screen for the live picture in the app. `no_std`. | no |
 | [`terrazzo-wall-home`](crates/terrazzo-wall-home) | Makes those requests of a Home Assistant: signs in, and keeps the connection open. The host opens it. `no_std`. | no |
 | [`terrazzo-wall-sample`](crates/terrazzo-wall-sample) | A made-up home that answers those requests: designs, values that change, held polls, and taps that switch things. `no_std`. | no |
 | [`terrazzo-wall-memory`](crates/terrazzo-wall-memory) | Who gets the chip's small, fast memory, so that a home of any size leaves the radio its share. `no_std`. | no |
@@ -63,6 +64,8 @@ Nothing on the screen is there only for this, unless you pin the bar: cards have
 - On a slider or something that scrolls, a finger drags that. There a swipe starts within 24 dp of the
   edge of the screen.
 - **A tap** does what the card says, and **a finger held** on a card opens its details.
+- A touch counts from where and when it began, also while a page is being drawn, which can take over a
+  second. A tap meant for the page before does nothing, while a swipe still turns the page.
 - **A tap on nothing**, such as the space between cards or a card without an action, shows a bar for
   5 seconds. It has the view's name, which screen this is of how many, and buttons for back (where there
   is a way back), a pin, the card style, previous and next. Arrows at the sides show
@@ -105,9 +108,10 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 - A design with more than 40 containers in each other isn't shown, and the status says so. Rows of
   cards in two columns take up to 35.
 - Text is in Roboto, in the sizes and weights of the `home-assistant` card style. Another size gets the
-  closest smaller one, or the player's plain font if none is near. For text at a scale of 1.5 or 2,
-  `image.sh` builds in larger sizes instead: 91 or 139 KB of flash, not 55. So do other characters than those of
-  western European languages, with a hollow box for what the plain font lacks too.
+  closest smaller one, or the player's plain font if none is near. `image.sh` builds
+  in the sizes for every scale that the app can set: 407 KB of flash, where one scale takes 55 to 139.
+  Other characters than those of western European languages get the plain font too, with a hollow box
+  for what that lacks.
 - The faces of the `rugged` and `trinitron` card styles are left out, unless built with
   `--features more-fonts`. They take 64 KB of flash. Without them, `rugged` has Roboto, and `trinitron`
   the plain font. [`make.py`](crates/terrazzo-wall-panel/fonts/make.py) makes all of them.
@@ -173,6 +177,7 @@ export HA_URL=http://192.168.1.10:8123 HA_TOKEN=…   # leave these out for the 
 export HA_DASHBOARD=wall-panel   # or leave it out for the default dashboard
 export PANEL_FONT_SCALE=1.33333   # text larger still: with a scale of 1.5, twice its size
 export PANEL_STYLE=ev-dash   # the card style until one is picked on the panel: see above
+export PANEL_NAME='Kitchen wall'   # what Home Assistant calls it until it gets a name there
 export PANEL_KEEPS_BAR=yes   # the bar stays below the cards until its pin is tapped
 export PANEL_SCALE=2   # everything twice as large, half as much across and down; 1.5 works too
 cargo build --release
@@ -180,6 +185,23 @@ cargo build --release
 
 The password, the token and the key end up in the firmware as plain text: don't commit or share a
 build. `cargo run --release` flashes it with [probe-rs](https://probe.rs) and shows its log.
+
+## In Home Assistant
+
+A panel registers itself with the Terrazzo integration when it starts, by its chip's address, and
+says what it shows. What Home Assistant then tells it goes before what the build has: its card style,
+whether the bar stays, and the dashboard it starts on. It can also be made to show a dashboard for a
+while, and goes back when it hasn't been touched for that long. An older integration, and the public
+demo, don't take this, and the panel works as before.
+[How](../docs/architecture/wall-display-api.md#panels-home-assistant-knows).
+
+On the desktop, `--panel desk-1` does the same.
+
+In Terrazzo's app, an administrator finds the panels in the settings, under **Wall panels**: which views
+each one shows, which cards it leaves out, how large it draws, and a live picture of its screen. The
+picture is the panel's own pixels, sent while somebody looks, and it shows the finger on the glass too.
+What is set there goes before the build's `PANEL_SCALE`, `PANEL_FONT_SCALE` and `HA_DASHBOARD`, and stays
+in flash for the next start.
 
 ## Looking after a panel over the network
 

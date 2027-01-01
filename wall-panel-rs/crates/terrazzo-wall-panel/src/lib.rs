@@ -8,6 +8,11 @@
 //! held on. A tap on nothing shows where the panel is and can go, and what can be tapped. The bar of
 //! that can stay, with the document in the room above it.
 //!
+//! A frame can take a second, and the finger doesn't wait for it. So that a swipe meanwhile isn't
+//! taken for a tap where it ends, a host reads touches in another task, which leaves them in
+//! [`Touches`], and passes them on with their time. What was aimed at a page that is gone by then does
+//! nothing, but for a swipe.
+//!
 //! The document is laid out at the screen's size in dp, and drawn [`Config::scale`] times as large.
 //! The frame, a touch and all else the host sees are in the screen's pixels.
 #![no_std]
@@ -18,14 +23,17 @@ mod ahead;
 mod bench;
 mod drawn;
 mod fonts;
+mod glass;
 mod hold;
 mod overlay;
 mod picker;
 mod pictures;
 mod swipe;
 mod touchable;
+mod touches;
 mod values;
 
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -37,7 +45,9 @@ use rc_player::{
     Fonts, HostTarget, LiveDocument, LoadOptions, NextFrame, PanelColor, ReadPixels, Time,
     TouchEvent, TouchPhase,
 };
-use terrazzo_wall_client::{Config, Event, Method, Request, Saver, Step, Value, WallClient};
+use terrazzo_wall_client::{
+    Config, Event, Method, Request, Saver, SetUp, Step, Value, WallClient, known_style,
+};
 
 use ahead::Ahead;
 pub use ahead::Prepared;
@@ -45,6 +55,7 @@ pub use ahead::Prepared;
 pub use bench::Change;
 use drawn::Drawn;
 pub use fonts::{CHARACTERS, PanelFonts};
+use glass::{Face, Glass};
 use hold::Hold;
 use overlay::{BAR, Bar, Button, Overlay};
 use picker::{Picked, Picker};
@@ -52,6 +63,7 @@ pub use pictures::DecodedPicture;
 use pictures::Pictures;
 use swipe::{Swipe, Touched};
 use touchable::{Takes, Touchable, is_in};
+pub use touches::{Seen, Touches};
 use values::Slots;
 
 /// The host action our documents run. What it carries goes to the server as it is.
@@ -74,7 +86,7 @@ struct Playing<C> {
     live: LiveDocument<C>,
     slots: Slots,
     touchable: Touchable,
-    pictures: Pictures,
+    pictures: Pictures<C>,
     /// In pixels.
     height: u32,
 }
@@ -138,6 +150,11 @@ pub struct WallPanel<C> {
     playing: Option<Playing<C>>,
     swipe: Swipe,
     hold: Hold,
+    /// The finger came down on what isn't there any more, or nobody knows where. It can only swipe.
+    is_late: bool,
+    glass: Glass,
+    /// Counts the documents shown.
+    documents: u32,
     overlay: Overlay,
     /// The list of styles, while it is open. The document waits behind it.
     picker: Option<Picker>,
@@ -145,6 +162,8 @@ pub struct WallPanel<C> {
     picked: Option<&'static str>,
     /// The same of whether the bar stays.
     picked_bar: Option<bool>,
+    /// What Home Assistant has set since, for the host to keep.
+    set_up: Option<SetUp>,
     /// What is wrong, the first that isn't empty: with the host, with the design, or what the
     /// client says.
     host: String,
@@ -161,7 +180,9 @@ pub struct WallPanel<C> {
     has_pictures: bool,
     now_ms: fn() -> u64,
     /// The dashboard, view and card style the last request was for, and whether the bar was to stay.
-    asked: (String, usize, String, bool),
+    asked: (u32, String, usize, String, bool),
+    /// The view's designs that were loaded, by sha, with why one doesn't load. Empty for one that does.
+    loaded: BTreeMap<String, String>,
     /// What paging back and paging on would show.
     ahead: [Option<Ahead<C>>; 2],
     /// Counts what may have changed them, and says which of it each has taken in.
@@ -191,15 +212,19 @@ impl<C: PanelColor> WallPanel<C> {
             size: Size::new(config.width, config.height),
             scale: config.scale(),
             font_scale: config.font_scale(),
-            asked: (String::new(), 0, config.style.clone(), config.keeps_bar),
+            asked: (0, String::new(), 0, config.style.clone(), config.keeps_bar),
             client: WallClient::new(config),
             playing: None,
             swipe: Swipe::No,
             hold: Hold::No,
+            is_late: false,
+            glass: Glass::default(),
+            documents: 0,
             overlay,
             picker: None,
             picked: None,
             picked_bar: None,
+            set_up: None,
             host: String::new(),
             problem: String::new(),
             trouble: String::new(),
@@ -209,6 +234,7 @@ impl<C: PanelColor> WallPanel<C> {
             is_polling: false,
             has_pictures: false,
             now_ms: || 0,
+            loaded: BTreeMap::new(),
             ahead: [None, None],
             news: 0,
             prepared: [None; 2],
@@ -228,6 +254,34 @@ impl<C: PanelColor> WallPanel<C> {
     /// The client, to ask where the panel is.
     pub fn client(&self) -> &WallClient {
         &self.client
+    }
+
+    /// The view's screens that can't be shown, by id, with why: Home Assistant says so, or the design
+    /// doesn't load. One that isn't on is known once [`check`](Self::check) has been at it.
+    pub fn errors(&self) -> impl Iterator<Item = (&str, &str)> {
+        let broken = self.client.designed().filter_map(|(screen, sha)| {
+            let why = self.loaded.get(sha).filter(|why| !why.is_empty())?;
+            Some((screen, why.as_str()))
+        });
+        self.client.errors().chain(broken)
+    }
+
+    /// Loads one of the view's designs that wasn't yet, and lets go of it again, for
+    /// [`errors`](Self::errors) to know. Says whether there was one. It takes about as long as a
+    /// frame, so the host calls it when it has nothing else to do.
+    pub fn check(&mut self) -> bool {
+        let client = &self.client;
+        let next = client.designed().find_map(|(_, sha)| {
+            let is_new = !self.loaded.contains_key(sha);
+            Some((sha, client.design(sha).filter(|_| is_new)?))
+        });
+        let Some(design) = next else {
+            return false;
+        };
+        let scales = [self.scale, self.font_scale];
+        let playing = Playing::<C>::load(design, self.document_size(), scales, Vec::new());
+        note(&mut self.loaded, design.0, &playing);
+        true
     }
 
     /// What to do next about the network. See [`WallClient::step`].
@@ -260,18 +314,26 @@ impl<C: PanelColor> WallPanel<C> {
     }
 
     /// Whether something waits that a poll the host is holding should give way to: a tap, another
-    /// dashboard or card style to fetch, designs of another height for the bar, or a picture that isn't
+    /// place or card style to fetch, designs of another height for the bar, or a picture that isn't
     /// there yet. What the poll would have answered comes with the next one.
     pub fn is_waiting(&self) -> bool {
         self.is_post_waiting
             || self.asked != self.place()
-            || self.is_polling && self.client.is_picture_missing()
+            || self.is_polling
+                && (self.client.is_picture_missing() || self.client.is_report_waiting())
     }
 
-    fn place(&self) -> (String, usize, String, bool) {
+    fn place(&self) -> (u32, String, usize, String, bool) {
         let (dashboard, _, view) = self.client.place();
         let style = self.client.style().into();
-        (dashboard.into(), view, style, self.client.keeps_bar())
+        let number = self.client.place_number();
+        (
+            number,
+            dashboard.into(),
+            view,
+            style,
+            self.client.keeps_bar(),
+        )
     }
 
     /// Goes to the next screen or the one before.
@@ -304,6 +366,23 @@ impl<C: PanelColor> WallPanel<C> {
         self.picked_bar.take()
     }
 
+    /// What Home Assistant has set for this panel, once after it changed: keep it for the next start's
+    /// [`Config::set_up`].
+    pub fn set_up(&mut self) -> Option<SetUp> {
+        self.set_up.take()
+    }
+
+    /// How many pixels a dp is now, and how much larger text is than a design's own. Home Assistant can
+    /// change both, and [`PanelFonts::for_scale`] has the fonts for them.
+    pub fn scales(&self) -> [f32; 2] {
+        [self.scale, self.font_scale]
+    }
+
+    /// Takes the answer to a posted frame. See [`WallClient::posted`].
+    pub fn posted(&mut self, status: u16, body: &[u8]) -> bool {
+        self.client.posted(status, body)
+    }
+
     /// The document's size in pixels: the screen's, without a bar that stays.
     fn document_size(&self) -> Size {
         if !self.client.keeps_bar() {
@@ -332,6 +411,24 @@ impl<C: PanelColor> WallPanel<C> {
         self.client.set_keeps_bar(keeps_bar);
         self.is_stale = true;
         self.take_events();
+    }
+
+    /// Takes the card style, the bar and the size as Home Assistant has set them, for the host to keep
+    /// too.
+    fn configure(&mut self) {
+        self.set_up = Some(self.client.set_up().clone());
+        // What is on the screen was laid out for the last size: it goes on as it is, a little off, until
+        // the new designs are here.
+        [self.scale, self.font_scale] = self.client.scales();
+        self.picked = known_style(self.client.style().as_bytes()).or(self.picked);
+        let keeps_bar = self.client.keeps_bar();
+        self.picked_bar = Some(keeps_bar);
+        self.overlay.keep_bar(keeps_bar);
+        // The list may have another as the one in use, and these are as high as they were to be.
+        self.close_picker();
+        self.ahead = [None, None];
+        self.prepared = [None; 2];
+        self.is_stale = true;
     }
 
     /// The screen's size in dp.
@@ -366,34 +463,76 @@ impl<C: PanelColor> WallPanel<C> {
         }
     }
 
-    /// Takes what the finger did, in pixels.
+    /// What can be touched from now on, once it is drawn.
+    fn face(&self) -> Face {
+        Face {
+            document: self.documents,
+            picker: self.picker.as_ref().map(Picker::page),
+            has_bar: self.overlay.has_bar(),
+        }
+    }
+
+    /// Takes that what the last [`draw`](Self::draw) left is on the glass, `at` this time in
+    /// milliseconds or since longer. For a host that passes touches on with their time.
+    pub fn shown(&mut self, at: u64) {
+        self.glass.shows(self.face(), at);
+    }
+
+    /// Takes what the finger does now, in pixels.
     pub fn touch(&mut self, touch: TouchEvent) {
+        self.follow(touch, None, false);
+    }
+
+    /// The same for what it did at a time that [`shown`](Self::shown) tells of too, such as while a
+    /// frame was drawn. A finger that came down before what is now in its place was on the glass can
+    /// only swipe, and so can one that came down nobody knows where: that is `None`.
+    pub fn touch_at(&mut self, touch: TouchEvent, at: Option<u64>) {
+        let [_, height] = self.size_dp();
+        let y = touch.y / self.scale;
+        let is_late = at.is_none_or(|at| self.glass.is_late(self.face(), y, height, at));
+        self.follow(touch, at, is_late);
+    }
+
+    fn follow(&mut self, touch: TouchEvent, at: Option<u64>, is_late: bool) {
+        self.client.touched();
         let touch = TouchEvent {
             x: touch.x / self.scale,
             y: touch.y / self.scale,
             ..touch
         };
+        if touch.phase == TouchPhase::Down {
+            self.is_late = is_late;
+            if is_late {
+                self.overlay.forget();
+            }
+        }
         if let Some(picker) = &mut self.picker {
-            let picked = picker.follow(touch);
+            let picked = picker.follow(touch, self.is_late);
             return self.pick(picked);
         }
         let size = self.size_dp();
         let [width, _] = size;
-        let is_on_bar = match self.overlay.follow(touch, size) {
-            overlay::Touched::Kept => return,
-            overlay::Touched::Button(button) => return self.press(button),
-            overlay::Touched::Bar => true,
-            overlay::Touched::Card => false,
+        // A button is still there when the page above it has turned.
+        let can_only_swipe = if self.is_late && !self.overlay.is_pressed() {
+            self.overlay.forget();
+            true
+        } else {
+            match self.overlay.follow(touch, size) {
+                overlay::Touched::Kept => return,
+                overlay::Touched::Button(button) => return self.press(button),
+                overlay::Touched::Bar => true,
+                overlay::Touched::Card => false,
+            }
         };
-        if touch.phase == TouchPhase::Down {
+        if touch.phase == TouchPhase::Down && !self.is_late {
             self.is_stale |= self.overlay.hide();
         }
-        if !is_on_bar && !self.hold.follow(touch) {
+        if !can_only_swipe && !self.hold.follow(touch, at) {
             return;
         }
         let (playing, is_saved) = (&self.playing, self.client.is_saved());
         let is_dragging = || {
-            let playing = playing.as_ref().filter(|_| !is_on_bar && !is_saved);
+            let playing = playing.as_ref().filter(|_| !can_only_swipe && !is_saved);
             playing.is_some_and(|playing| {
                 playing.touchable.follows_all || playing.takes(touch, |what| what != Takes::Tap)
             })
@@ -401,7 +540,7 @@ impl<C: PanelColor> WallPanel<C> {
         match self.swipe.follow(touch, width, is_dragging) {
             Touched::Kept => {}
             Touched::Page { forward } => self.page(forward),
-            Touched::Card(_) if is_on_bar => {}
+            Touched::Card(_) if can_only_swipe => {}
             // What was saved may not be so any more, so no card takes a tap. The line says that it
             // isn't connected.
             Touched::Card(_) if is_saved => {
@@ -528,7 +667,8 @@ impl<C: PanelColor> WallPanel<C> {
         self.now_ms = now_ms;
     }
 
-    /// The picture that the last frame was the first to have, once, for the log.
+    /// The picture that was decoded before the last frame, once, for the log. One inside a design may
+    /// have to wait for the others there.
     pub fn decoded_picture(&mut self) -> Option<DecodedPicture> {
         self.playing.as_mut()?.pictures.decoded.take()
     }
@@ -686,13 +826,18 @@ impl<C: PanelColor> WallPanel<C> {
 
     fn take_events(&mut self) {
         self.news = self.news.wrapping_add(1);
+        let client = &self.client;
+        self.loaded
+            .retain(|sha, _| client.designed().any(|(_, design)| design == sha));
         // Values come before the document they are for.
         let mut values: Vec<(String, Value)> = Vec::new();
         while let Some(event) = self.client.event() {
             match event {
                 Event::Set { name, value } => values.push((name, value)),
                 Event::Show { design, .. } => self.show(&design, core::mem::take(&mut values)),
+                Event::Nothing => self.clear(),
                 Event::Picture => self.has_pictures = true,
+                Event::Configured => self.configure(),
                 Event::Status(status) => self.set_line(|panel| panel.trouble = status),
             }
         }
@@ -703,16 +848,25 @@ impl<C: PanelColor> WallPanel<C> {
         self.set_line(|_| {});
     }
 
-    fn show(&mut self, sha: &str, values: Vec<(String, Value)>) {
+    /// Takes the document off the screen.
+    fn clear(&mut self) {
         // A finger still down was on what goes.
         if matches!(self.hold, Hold::Maybe(..)) {
             self.hold = Hold::No;
         }
-        // The old one goes first: there may not be room for both.
+        self.is_late = true;
+        self.documents = self.documents.wrapping_add(1);
         self.playing = None;
         self.is_stale = true;
         self.turned = None;
         self.since_turn = SinceTurn::Drawn;
+        self.problem.clear();
+        self.overlay.design_changed();
+    }
+
+    fn show(&mut self, sha: &str, values: Vec<(String, Value)>) {
+        // The old one goes first: there may not be room for both.
+        self.clear();
         let size = self.document_size();
         let problem = if let Some((mut ready, new)) = self.take_ahead(sha, &values) {
             ready.slots.push(&mut ready.live, new);
@@ -722,7 +876,10 @@ impl<C: PanelColor> WallPanel<C> {
             String::new()
         } else {
             let document = self.client.design(sha).unwrap_or_default();
-            match Playing::load((sha, document), size, [self.scale, self.font_scale], values) {
+            let playing =
+                Playing::load((sha, document), size, [self.scale, self.font_scale], values);
+            note(&mut self.loaded, sha, &playing);
+            match playing {
                 Ok(playing) => {
                     self.playing = Some(playing);
                     String::new()
@@ -730,7 +887,6 @@ impl<C: PanelColor> WallPanel<C> {
                 Err(problem) => problem,
             }
         };
-        self.overlay.design_changed();
         // Neither is drawn ahead.
         self.is_stale |= self.overlay.is_out() || self.picker.is_some();
         self.set_line(|panel| panel.problem = problem);
@@ -758,6 +914,12 @@ impl<C: PanelColor> WallPanel<C> {
         self.is_stale |= line != self.line;
         self.line = line;
     }
+}
+
+/// Keeps whether a design loads.
+fn note<C>(loaded: &mut BTreeMap<String, String>, sha: &str, playing: &Result<Playing<C>, String>) {
+    let why = playing.as_ref().err().cloned().unwrap_or_default();
+    loaded.insert(sha.into(), why);
 }
 
 /// Writes the status along the bottom, or over a bar of this height there, as much of it as fits.

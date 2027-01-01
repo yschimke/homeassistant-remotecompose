@@ -9,15 +9,16 @@ use embedded_graphics::pixelcolor::{Rgb565, RgbColor as _};
 use esp_alloc::ExternalMemory;
 use esp_hal::peripherals::{DMA_CH0, DMA_CH1, GPIO4, GPIO8, GPIO9, I2C0, LCD_CAM};
 use esp32s3_touch_lcd_7::board::Lcd7;
-use esp32s3_touch_lcd_7::panel::Pins;
+use esp32s3_touch_lcd_7::panel::{Pins, WIDTH};
 use esp32s3_touch_lcd_7::screen::Screen;
 use esp32s3_touch_lcd_7::touch::Touch;
 use portable_atomic::Ordering::Relaxed;
 use rc_device::rc_player::{NextFrame, TouchEvent, TouchPhase};
 use rc_device::{Board, MonoFonts};
 use terrazzo_wall_client::{Config, Method, Request, Saver, Step};
+use terrazzo_wall_frames::{Finger, Sender};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
-use terrazzo_wall_remote::{CardError, Display, LeftOut, Trouble};
+use terrazzo_wall_remote::{CardError, Display, LeftOut, Slip, Trouble};
 use terrazzo_wall_slots::screen::{Screen as Watched, Seen};
 
 use crate::ahead::Spares;
@@ -26,14 +27,14 @@ use crate::keep::{self, Pages};
 use crate::life::{self, STEADY};
 use crate::log;
 use crate::memory;
-use crate::net::{GIVE_UP, NEWS, News, REQUESTS, WHERE};
+use crate::net::{self, GIVE_UP, NEWS, News, REQUESTS, WHERE};
 use crate::remote::{self, ASKS, Ask, DONE, Done, Shown};
 use crate::second_core;
 use crate::stage::Stage;
+use crate::touches;
 use crate::wifi;
-use crate::{FONT_SCALE, SCALE};
 
-/// How often to look for a finger, which is as often as the controller does.
+/// How often to look whether a finger did something.
 const TOUCH: Duration = Duration::from_millis(10);
 /// How often to tell the panel's own server what is on.
 const TELL: Duration = Duration::from_millis(500);
@@ -44,6 +45,11 @@ const FETCHED: Duration = Duration::from_secs(2);
 const STILL: Duration = Duration::from_millis(300);
 /// How long joining Wi-Fi takes when all is well, at most.
 const JOIN: Duration = Duration::from_secs(10);
+
+/// How often what is on the glass is looked at for somebody who watches from afar, at most.
+const WATCH: Duration = Duration::from_millis(100);
+/// How much PSRAM there has to be for that. A few hundred KB of it are taken for a moment.
+const WATCH_BYTES: usize = 1024 * 1024;
 
 /// What the panel is wired to.
 pub(crate) struct Parts {
@@ -90,6 +96,9 @@ async fn board(parts: Parts) -> Lcd7 {
 #[embassy_executor::task]
 pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Option<Pages>) {
     let mut board = board(parts).await;
+    if let Some(reader) = board.take_touch() {
+        touches::READER.signal(reader);
+    }
     {
         // What of a draw is only writing pixels: each one starts with this.
         let begun = Instant::now();
@@ -99,8 +108,9 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             begun.elapsed().as_millis()
         );
     }
-    let fonts = PanelFonts::for_scale(MonoFonts, SCALE, FONT_SCALE);
     let mut panel = WallPanel::<Rgb565>::new(config);
+    let mut scales = panel.scales();
+    let mut fonts = PanelFonts::for_scale(MonoFonts, scales[0], scales[1]);
     panel.set_clock(|| Instant::now().as_millis());
     let mut saver = Saver::new(WHERE);
     if let Some(Pages { text, designs }) = kept {
@@ -126,19 +136,21 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         ..Trouble::default()
     };
     let mut glass = Glass::new();
+    let mut watcher = Watcher::default();
     // What the host says. Trouble goes before it.
     let mut host = String::new();
     Stage::Draw.begin();
     loop {
         life::alive();
-        while let Some(touch) = board.touch() {
-            is_down = !matches!(touch.phase, TouchPhase::Up | TouchPhase::Cancel);
+        while let Some(seen) = touches::take() {
+            is_down = !matches!(seen.touch.phase, TouchPhase::Up | TouchPhase::Cancel);
             keep::touched(is_down);
             still_since = Instant::now();
-            panel.touch(touch);
+            watcher.touched(is_down, seen.touch.x, seen.touch.y);
+            panel.touch_at(seen.touch, seen.at);
         }
         if let Some(style) = panel.picked_style() {
-            log!("card style: {style} was picked");
+            log!("card style: {style} from now on");
             keep::STYLE.signal(style);
             // The pages in flash are in the last one, and aren't shown in this one.
             saver.hurry();
@@ -148,6 +160,16 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             keep::BAR.signal(stays);
             // The pages in flash are of another height.
             saver.hurry();
+        }
+
+        if let Some(set_up) = panel.set_up() {
+            log!("set in Home Assistant: {set_up:?}");
+            keep::SET_UP.signal(set_up);
+            saver.hurry();
+        }
+        if scales != panel.scales() {
+            scales = panel.scales();
+            fonts = PanelFonts::for_scale(MonoFonts, scales[0], scales[1]);
         }
 
         let is_turned = spares.turned(&mut panel, &mut board);
@@ -183,10 +205,14 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
                 Ok(()) => {
                     is_unshown = false;
                     glass.taken();
+                    watcher.is_new = true;
                     tapped.shown();
                 }
                 Err(error) => glass.missed(&error),
             }
+        }
+        if !is_unshown {
+            panel.shown(Instant::now().as_millis());
         }
         // Later than the first frame, so that all of the screens are here.
         #[cfg(feature = "bench-at-start")]
@@ -195,9 +221,12 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             // As with a network, when drawing has internal memory too.
             memory::share();
             memory::crowd();
-            crate::cases::run(&mut panel, &mut board, &fonts, &mut spares, SCALE);
+            crate::cases::run(&mut panel, &mut board, &fonts, &mut spares, scales[0]);
         }
 
+        if !is_unshown {
+            watcher.look(&mut panel, &mut board);
+        }
         if told_at.is_none_or(|at: Instant| at.elapsed() >= TELL) {
             told_at = Some(Instant::now());
             let age = began.elapsed();
@@ -223,14 +252,19 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         tapped.waits(panel.is_waiting());
         match asking {
             // Its answer isn't lost: the next poll asks from the same place.
-            Some(Method::Get) if panel.is_waiting() => GIVE_UP.signal(()),
+            // None is held while somebody watches, and then there is a frame on the same connection.
+            Some(Method::Get) if panel.is_waiting() && !panel.client().is_watched() => {
+                GIVE_UP.signal(());
+            }
             Some(_) => {}
             None if panel.is_waiting() || Instant::now() >= ask_at => match panel.step() {
                 Step::Request(request) => {
                     asking = Some(request.method);
                     // A wait was for what the panel has left since: ask on after this answer.
                     ask_at = Instant::now();
-                    tapped.asks(request.method);
+                    if !request.is_report() {
+                        tapped.asks(request.method);
+                    }
                     REQUESTS.send(request).await;
                 }
                 Step::WaitMs(ms) => {
@@ -254,7 +288,11 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             && still_since.elapsed() > STILL
             && !board.even_out()
         {
-            spares.prepare(&mut panel, &mut board, &fonts);
+            let is_ready = !spares.prepare(&mut panel, &mut board, &fonts);
+            if is_ready {
+                // In PSRAM, as it is let go at once.
+                memory::home(|| panel.check());
+            }
         }
         let Ok(news) = with_timeout(wait, select(NEWS.receive(), ASKS.receive())).await else {
             continue;
@@ -350,6 +388,71 @@ fn obey(ask: Ask, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) -> Done {
     Done::Yes
 }
 
+/// Sends what is on the glass to somebody who watches it from afar.
+#[derive(Default)]
+struct Watcher {
+    sender: Sender,
+    is_sending: bool,
+    /// The glass has another picture than was looked at last.
+    is_new: bool,
+    finger: Option<Finger>,
+    /// It is up again, which is told after where it was: a tap can be shorter than a look.
+    is_up: bool,
+    looked_at: Option<Instant>,
+}
+
+impl Watcher {
+    fn touched(&mut self, is_down: bool, x: f32, y: f32) {
+        self.is_up = !is_down;
+        if is_down {
+            self.finger = Some((x as u16, y as u16));
+        }
+        self.is_new = true;
+    }
+
+    fn look(&mut self, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
+        if let Some((status, body)) = net::POSTED.try_take() {
+            self.is_sending = false;
+            self.sender.sent(panel.posted(status, &body));
+            // There may be more rows than went with it.
+            self.is_new = true;
+        }
+        if self.is_sending {
+            return;
+        }
+        if !panel.client().is_watched() {
+            if self.looked_at.take().is_some() {
+                self.sender = Sender::default();
+            }
+            return;
+        }
+        let is_first = self.looked_at.is_none();
+        if !(is_first || self.is_new)
+            || self.looked_at.is_some_and(|at| at.elapsed() < WATCH)
+            || !memory::has_psram(WATCH_BYTES)
+        {
+            return;
+        }
+        self.looked_at = Some(Instant::now());
+        self.is_new = false;
+        let Some(path) = panel.client().frames_path() else {
+            return;
+        };
+        let pixels = board.shown().pixels();
+        let frame = memory::home(|| self.sender.take(pixels, WIDTH as u16, self.finger));
+        if self.is_up && self.finger.take().is_some() {
+            self.is_new = true;
+        }
+        if let Some(frame) = frame {
+            // There is room: the last one has been posted.
+            self.is_sending = net::FRAMES.try_send((path, frame)).is_ok();
+            if !self.is_sending {
+                self.sender.sent(false);
+            }
+        }
+    }
+}
+
 /// How long a tap takes to show, for the log.
 #[derive(Default)]
 struct Tapped {
@@ -379,6 +482,9 @@ impl Tapped {
         let Some(at) = self.at else {
             return;
         };
+        if request.is_report() {
+            return;
+        }
         if request.method == Method::Post {
             log!("tap: status {status} after {} ms", at.elapsed().as_millis());
             self.is_done = status == 200;
@@ -452,6 +558,20 @@ impl Glass {
             }
             self.display.resyncs = self.display.resyncs.saturating_add(stats.resyncs);
             self.display.resync_at_ms = now;
+            if let Some(slip) = stats.slip {
+                // The clock has 240 cycles a microsecond.
+                let slip = Slip {
+                    at_ms: now,
+                    wait_us: slip.wait_cycles / 240,
+                    at: slip.at,
+                    from: slip.from,
+                    copy_us: slip.refill_cycles / 240,
+                };
+                self.display.slips.rotate_right(1);
+                if let Some(newest) = self.display.slips.first_mut() {
+                    *newest = Some(slip);
+                }
+            }
         }
         let is_steady = self.screen.is_steady(now);
         life::screen(is_steady);
@@ -508,7 +628,7 @@ impl Times {
 fn shown(panel: &WallPanel<Rgb565>, times: &Times) -> Shown {
     let client = panel.client();
     let (at, count) = client.position();
-    let errors = client.errors().map(|(screen, error)| CardError {
+    let errors = panel.errors().map(|(screen, error)| CardError {
         screen: screen.into(),
         error: error.into(),
     });

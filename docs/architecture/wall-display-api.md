@@ -121,6 +121,7 @@ One endpoint does both the initial load and the updates, for many cards at once:
 | `style`, `dark`, `palette` | The look: an `HaUberTheme` id (`classic` default), `dark=1`, a `ThemeStyle` palette. |
 | `screens` | A view's index, instead of `cards`: that view a screen at a time (needs `width` and `height`). The answer then carries `screens`, the view's screen ids in order, whenever they changed after `since`. |
 | `picture_max` | With `width` and `height`: the most of that screen one picture may take, in percent. A `picture-entity` card that would take more (at 16:9, the width it's drawn at) is drawn in a grid of as many columns as it takes to fit, so it's narrower and other cards fit with it. Its slots, and so `/actions` and `/pictures`, are unchanged. Without it, no picture is capped. |
+| `panel`, `panel_since` | A [panel Home Assistant knows](#panels-home-assistant-knows): its id, and the `cursor` of what it was last told. The poll also ends when there is something for it, and the answer then has `panel`. |
 | `home` | The panel's home dashboard (a `url_path`): the settings dashboard marks it. Other dashboards ignore it. |
 | `card_background` | With a small player: the colour behind each card, as `rrggbb`. Only the `home-assistant` style takes it; every other keeps its own. |
 | `layout` | How cards share a screen: `compact` (as without it) or `rich`, which fills screens with large cards. What the dashboard says of itself goes first: see [the rich layout](#the-rich-layout). Needs `width` and `height`. |
@@ -328,6 +329,84 @@ be wrong close to a card's edge.
 
 `null` means that nothing there has details. It isn't a flag on `/actions` because an older
 integration would ignore the flag and run the tap. Here it answers 404 without a `message`.
+
+## Panels Home Assistant knows
+
+A device can be one that Home Assistant knows, sets up and controls. Code:
+[`wall_panels.py`](../../custom_components/terrazzo/wall_panels.py), with its rules in
+[`wall_panel_rules.py`](../../custom_components/terrazzo/wall_panel_rules.py).
+
+### `POST /panels/{id}`
+
+The panel says who it is and what it shows: as it starts, before all else, and again each time what it
+shows has changed for 0.3 s. The first one registers it. `{id}` is its own and always the same: 4 to
+40 small letters, digits and dashes.
+
+```json
+{"since": "3.1798797419000", "name": "Kitchen wall", "model": "ESP32-S3-Touch-LCD-7", "version": "fed1a3042",
+ "width": 800, "height": 480, "scale": 1.5, "font_scale": 1.33333,
+ "style": "ikea", "dark": true, "keeps_bar": false,
+ "dashboard": "wall-panel", "view": 0, "view_title": "Home", "screen": "v0.p0-5",
+ "picked": {"style": "ikea"}}
+```
+
+`picked` is what was changed on the panel itself since the last report. It is kept with the settings.
+The answer is `{"panel": …}`, with what the panel is told after the cursor `since`:
+
+```json
+{"cursor": "4.1798797419001", "watch": 0,
+ "settings": {"name": null, "style": "braun", "dark": null, "keeps_bar": null, "start": null, "scale": 2, "font_scale": null, "layout": null},
+ "commands": [{"id": 1798797419001, "kind": "show", "dashboard": "wall-panel", "view": "door", "seconds": 30}]}
+```
+
+- **`/values` carries the same** as `panel`, when there is something after `panel_since`. So a panel
+  holds no second connection, and hears of a command at once. `"panel": null` is one that isn't known:
+  it was deleted, or registered by another user. It registers again.
+- **`settings`** come whole, and only when they changed. `null` is as the panel has it itself.
+- **`show`** goes to a dashboard, or one of its views by path or number. With `seconds`, the panel goes
+  back to where it was once it hasn't been touched for so long. Without, it stays. A command a panel
+  doesn't know is left. One it didn't ask for within a minute is dropped, and so is what was for it
+  before it started.
+- **`watch`** is for how many seconds somebody looks at its screen from elsewhere.
+- **A panel belongs to the user** whose token registered it. Another user's request can't be it while it
+  is connected. It is when it holds a poll, or asked for something in the last minute.
+- **Any other answer than 200** means no reports: an integration from before this has a 404, and the
+  public demo refuses every `POST`. The panel works without, and tries again when Home Assistant was
+  away. A home has at most 50 panels.
+
+### `POST /panels/{id}/frame`: what is on the glass
+
+While `watch` in an answer is above 0, somebody watches the panel in the app, and the panel posts the
+pixels it has on its screen: all of them first, some rows at a time, then only the rows that changed. So the app shows
+exactly what hangs on the wall, and follows a finger on it. The body is
+[`terrazzo-wall-frames`](../../wall-panel-rs/crates/terrazzo-wall-frames)'s: `ROWS`, the width and
+height (u16), the frame's number and the one it changes, or 0 for the first of a whole screen (u32), the finger's x and y
+(u16, 65535 for none), how many spans of rows there are (u16), each span's first row and count (u16), and
+then those rows as runs of RGB565 in zlib's format. All numbers are little-endian. The answer is
+`{"watch": 60}`, in seconds: at 0 the panel stops. 409 is for a frame that changes one Home Assistant
+doesn't have: send the whole screen again.
+
+The last screen is in memory while someone watches, and then gone.
+
+### A panel's own dashboard
+
+An administrator manages panels in the Terrazzo app, over Home Assistant's websocket
+([`wall_manage.py`](../../custom_components/terrazzo/wall_manage.py)):
+
+| Command | What it does |
+|---|---|
+| `terrazzo/wall_panels/subscribe` | every panel, its settings and what it shows, as they change |
+| `terrazzo/wall_panels/content` | the dashboards, views and cards a panel's user may see |
+| `terrazzo/wall_panels/update` | changes settings: `scale`, `font_scale`, `layout` (`compact` or `rich`), `pages`, `hidden` and those above; `null` gives one back to the panel |
+| `terrazzo/wall_panels/watch` | the panel's screen as PNGs of the rows that changed, and its finger |
+
+`pages` are the views a panel turns through, in order and from any dashboards, and `hidden` are the cards
+it leaves out. The panel knows neither. It is told to start on `terrazzo-panel.<id>`, a dashboard that is
+made of them ([`wall_pages.py`](../../custom_components/terrazzo/wall_pages.py)), and asks for it like any
+other. The saved dashboards don't change. `GET /dashboards?panel=<id>` lists it first. A card's link to
+another view goes to the panel's own copy of it, if it has one. A card stays hidden while it is moved, and
+after an edit as long as its type and entities are those of one card only. It is hidden on that view only:
+the same view opened as the plain dashboard, such as by an automation, has it.
 
 ## The details dashboards
 

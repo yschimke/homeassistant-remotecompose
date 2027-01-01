@@ -3,13 +3,14 @@
 mod common;
 
 use common::{
-    FIXTURES, Screen, answer, change, design, draw, panel, posted, scaled, tap, touch, values,
+    FIXTURES, Screen, answer, change, config, design, draw, panel, posted, scaled, scaled_by, tap,
+    touch, values,
 };
 use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor};
 use rc_device::MonoFonts;
 use rc_player::{NextFrame, Time, TouchPhase};
-use terrazzo_wall_client::{Method, Saver, Step};
+use terrazzo_wall_client::{Config, Identity, Method, Saver, Step};
 use terrazzo_wall_panel::{PanelFonts, Prepared, WallPanel};
 
 const TILE: Size = Size::new(400, 56);
@@ -199,6 +200,37 @@ fn a_damaged_design_is_a_status_and_the_next_one_plays() {
 }
 
 #[test]
+fn a_design_that_doesnt_load_is_an_error_of_its_screen_also_when_another_is_on() {
+    let tile = design("tile");
+    let half = &tile[..tile.len() / 2];
+    let cards = [(&tile[..], "{}"), (half, "{}"), (&tile[..], "{}")];
+    let mut panel = panel(TILE, &cards);
+    let errors = |panel: &WallPanel<Rgb565>| {
+        let errors = panel.errors();
+        errors
+            .map(|(screen, why)| (screen.to_string(), why.to_string()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(errors(&panel), []);
+    while panel.check() {}
+    let found = errors(&panel);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "s1");
+    let why = &found[0].1;
+    assert!(why.starts_with("design design-1 doesn't load"), "{why}");
+    assert_eq!(panel.status(), "");
+
+    // It is no error of the next view or of another design in its place.
+    let body = r#"{"cursor": "2", "etag": "e", "cards": {"s1": {"design": "other", "rc": "/rc/o",
+        "values": {}}}}"#;
+    answer(&mut panel, 200, body.as_bytes());
+    assert_eq!(errors(&panel), []);
+    assert_eq!(answer(&mut panel, 200, &tile), "/rc/o");
+    while panel.check() {}
+    assert_eq!(errors(&panel), []);
+}
+
+#[test]
 fn a_status_goes_over_the_design_and_away_again() {
     let mut panel = tile("{}");
     let mut screen = Screen::new(400, 56);
@@ -210,6 +242,43 @@ fn a_status_goes_over_the_design_and_away_again() {
     panel.say("");
     assert!(draw(&mut panel, &mut screen, 2000).is_drawn);
     assert!(screen.pixels == clean);
+}
+
+#[test]
+fn a_view_without_cards_is_black_until_one_comes_back() {
+    let size = Size::new(400, 120);
+    let mut panel = panel(size, &[(&design("tile"), &values("tile"))]);
+    let mut screen = Screen::new(size.width, size.height);
+    draw(&mut panel, &mut screen, 0);
+    // Long enough for what moves to be still.
+    draw(&mut panel, &mut screen, 5000);
+    let card = screen.pixels.clone();
+
+    let none = br#"{"cursor": "2", "etag": "e", "screens": [], "cards": {}}"#;
+    answer(&mut panel, 200, none);
+    assert!(draw(&mut panel, &mut screen, 6000).is_drawn);
+    assert_eq!(panel.status(), "this view has nothing to show");
+    assert_eq!(screen.painted(), screen.pixels.len());
+    let (above, line) = screen.pixels.split_at(400 * 90);
+    assert!(above.iter().all(|&pixel| pixel == Rgb565::BLACK));
+    assert!(line.iter().any(|&pixel| pixel != Rgb565::BLACK));
+    assert!(!draw(&mut panel, &mut screen, 7000).is_drawn, "once");
+    // There is nothing under a finger.
+    tap(&mut panel, 200.0, 28.0);
+    assert!(!panel.is_waiting());
+
+    let back = format!(
+        r#"{{"cursor": "3", "etag": "e", "screens": ["s0"],
+            "cards": {{"s0": {{"design": "design-0", "rc": "/rc/0", "values": {}}}}}}}"#,
+        values("tile")
+    );
+    answer(&mut panel, 200, back.as_bytes());
+    assert_eq!(panel.status(), "", "the design was kept");
+    // The tap showed the overlay, which goes by itself.
+    draw(&mut panel, &mut screen, 8000);
+    draw(&mut panel, &mut screen, 60_000);
+    draw(&mut panel, &mut screen, 65_000);
+    assert!(screen.pixels == card);
 }
 
 #[test]
@@ -305,6 +374,70 @@ fn at_a_scale_a_change_still_repaints_part_of_the_frame() {
         draw(&mut panel, &mut screen, 4000);
         assert!(screen.pixels == partly, "at {scale}");
     }
+}
+
+/// Home Assistant sets another size while the panel runs: the host hears of it once, and the next
+/// design is as large as on a panel that started like that.
+#[test]
+fn another_scale_from_home_assistant_is_kept_and_draws_the_next_design() {
+    let (tile, values) = (design("tile"), values("tile"));
+    let size = Size::new(800, 112);
+    let mut panel = WallPanel::new(Config {
+        identity: Some(Identity {
+            id: "desk-1".into(),
+            name: "Desk".into(),
+            model: "Test".into(),
+            version: "1".into(),
+        }),
+        ..config(size)
+    });
+    let mut screen = Screen::new(size.width, size.height);
+    let card = |sha: &str| {
+        format!(
+            r#"{{"cursor": "1", "etag": "e", "screens": ["s0"],
+                "cards": {{"s0": {{"design": "{sha}", "rc": "/rc/{sha}", "values": {values}}}}}}}"#
+        )
+    };
+    let told = br#"{"panel": {"cursor": "1.1"}}"#;
+    assert!(answer(&mut panel, 200, told).ends_with("/panels/desk-1"));
+    let list = br#"{"dashboards": [{"url_path": "d", "title": "D", "default": true}]}"#;
+    answer(&mut panel, 200, list);
+    let layout =
+        br#"{"dashboard": "d", "etag": "e", "views": [{"index": 0, "path": "v", "title": "V"}]}"#;
+    answer(&mut panel, 200, layout);
+    answer(&mut panel, 200, card("small").as_bytes());
+    assert_eq!(answer(&mut panel, 200, &tile), "/rc/small");
+    draw(&mut panel, &mut screen, 0);
+    assert_eq!(panel.scales(), [1.0, 1.0]);
+    assert_eq!(panel.set_up(), None);
+    let small = screen.pixels.clone();
+
+    let settings = br#"{"cursor": "2", "etag": "e",
+        "panel": {"cursor": "2.1", "settings": {"scale": 2, "font_scale": 1.25}}}"#;
+    assert!(answer(&mut panel, 200, settings).contains("/values/d?"));
+    assert_eq!(panel.scales(), [2.0, 1.25]);
+    let set_up = panel.set_up();
+    let set_up = set_up.map(|set_up| (set_up.scale, set_up.font_scale));
+    assert_eq!(set_up, Some((Some(2.0), Some(1.25))));
+    assert_eq!(panel.set_up(), None, "once");
+
+    let asked = answer(&mut panel, 200, card("large").as_bytes());
+    assert!(asked.contains("width=400&height=56"), "{asked}");
+    assert_eq!(answer(&mut panel, 200, &tile), "/rc/large");
+    draw(&mut panel, &mut screen, 1000);
+    assert!(screen.pixels != small);
+    let started = Config {
+        scale: 2.0,
+        font_scale: 1.25,
+        ..config(size)
+    };
+    let mut expected = Screen::new(size.width, size.height);
+    draw(
+        &mut scaled_by(started, &[(&tile, &values)]),
+        &mut expected,
+        0,
+    );
+    assert!(screen.pixels == expected.pixels);
 }
 
 #[test]
@@ -546,4 +679,95 @@ fn a_screen_drawn_ahead_is_the_same_as_one_that_is_not() {
             assert!(a.shown.pixels == b.shown.pixels, "changed to {value}, {n}");
         }
     }
+}
+
+/// Two cards, the first on the glass since 1000 ms.
+fn two_on_the_glass() -> (WallPanel<Rgb565>, Screen) {
+    let tile = (&design("tile")[..], &values("tile")[..]);
+    let mut panel = panel(TILE, &[tile, tile]);
+    let mut screen = Screen::new(400, 56);
+    draw(&mut panel, &mut screen, 900);
+    panel.shown(1000);
+    (panel, screen)
+}
+
+fn touch_at(panel: &mut WallPanel<Rgb565>, phase: TouchPhase, x: f32, at: Option<u64>) {
+    panel.touch_at(rc_player::TouchEvent { phase, x, y: 5.0 }, at);
+}
+
+fn tap_at(panel: &mut WallPanel<Rgb565>, at: Option<u64>) {
+    touch_at(panel, TouchPhase::Down, 200.0, at);
+    touch_at(panel, TouchPhase::Up, 200.0, at);
+}
+
+#[test]
+fn a_tap_on_what_is_on_the_glass_is_one_however_late_it_is_taken() {
+    let (mut panel, mut screen) = two_on_the_glass();
+    // The next frames change nothing of where things are.
+    draw(&mut panel, &mut screen, 5000);
+    panel.shown(5000);
+    tap_at(&mut panel, Some(1200));
+    assert!(posted(&mut panel).0.contains("/actions/"));
+}
+
+#[test]
+fn a_tap_on_the_page_before_does_nothing_on_the_next() {
+    let (mut panel, mut screen) = two_on_the_glass();
+    panel.page(true);
+    // Before it is drawn, as it is drawn, and once it is there.
+    tap_at(&mut panel, Some(1100));
+    draw(&mut panel, &mut screen, 1100);
+    tap_at(&mut panel, Some(1300));
+    panel.shown(2400);
+    tap_at(&mut panel, Some(1500));
+    draw(&mut panel, &mut screen, 2500);
+    assert!(!matches!(panel.step(), Step::Request(request) if request.method == Method::Post));
+    tap_at(&mut panel, Some(2500));
+    assert!(posted(&mut panel).0.contains("/actions/"));
+}
+
+#[test]
+fn a_finger_found_somewhere_can_swipe_but_not_tap_or_hold() {
+    let (mut panel, mut screen) = two_on_the_glass();
+    tap_at(&mut panel, None);
+    assert!(!panel.is_waiting());
+    touch_at(&mut panel, TouchPhase::Down, 200.0, None);
+    draw(&mut panel, &mut screen, 2000);
+    draw(&mut panel, &mut screen, 4000);
+    assert!(!panel.is_waiting());
+    touch_at(&mut panel, TouchPhase::Drag, 100.0, Some(4010));
+    assert_eq!(panel.client().position(), (1, 2));
+}
+
+#[test]
+fn swipes_during_a_long_frame_all_turn_the_page() {
+    let (mut panel, _) = two_on_the_glass();
+    for (from, to, at) in [(390.0, 200.0, 1), (10.0, 200.0, 0), (390.0, 200.0, 1)] {
+        touch_at(&mut panel, TouchPhase::Down, from, Some(1100));
+        touch_at(&mut panel, TouchPhase::Drag, to, Some(1200));
+        touch_at(&mut panel, TouchPhase::Up, to, Some(1200));
+        assert_eq!(panel.client().position(), (at, 2));
+    }
+    assert!(!matches!(panel.step(), Step::Request(request) if request.method == Method::Post));
+}
+
+#[test]
+fn a_page_that_comes_under_a_finger_is_not_tapped() {
+    let (mut panel, mut screen) = two_on_the_glass();
+    touch_at(&mut panel, TouchPhase::Down, 200.0, Some(1100));
+    panel.page(true);
+    draw(&mut panel, &mut screen, 1200);
+    panel.shown(1300);
+    touch_at(&mut panel, TouchPhase::Up, 200.0, Some(1400));
+    assert!(!matches!(panel.step(), Step::Request(request) if request.method == Method::Post));
+}
+
+#[test]
+fn a_finger_is_held_from_when_it_came_down() {
+    let (mut panel, mut screen) = two_on_the_glass();
+    touch_at(&mut panel, TouchPhase::Down, 200.0, Some(1100));
+    draw(&mut panel, &mut screen, 1590);
+    assert!(!panel.is_waiting(), "too soon");
+    draw(&mut panel, &mut screen, 1600);
+    assert!(posted(&mut panel).0.contains("/details/"));
 }

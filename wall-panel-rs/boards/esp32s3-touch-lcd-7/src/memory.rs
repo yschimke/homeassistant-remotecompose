@@ -51,6 +51,11 @@ pub(crate) fn free() -> usize {
     HEAP.free_caps(MemoryCapability::Internal.into())
 }
 
+/// Whether so much PSRAM is free.
+pub(crate) fn has_psram(bytes: usize) -> bool {
+    HEAP.free_caps(MemoryCapability::External.into()) >= bytes
+}
+
 /// Takes internal memory for good, in pieces of what a frame that waits takes, until only
 /// `BENCH_LEAVES` bytes are left. The radio has about as much of it when it's up.
 #[cfg(feature = "bench-at-start")]

@@ -3,7 +3,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value as Json;
 
 use crate::Value;
@@ -48,6 +48,101 @@ pub(crate) struct Values {
     pub(crate) left_out: Vec<LeftOut>,
     #[serde(default)]
     pub(crate) cards: BTreeMap<String, CardAnswer>,
+    /// What the panel itself is told. Only with something new, and from an integration that has it.
+    #[serde(default, deserialize_with = "told")]
+    pub(crate) panel: Option<Told>,
+}
+
+/// What Home Assistant tells the panel.
+pub(crate) enum Told {
+    /// It doesn't know this panel.
+    Unknown,
+    News(News),
+}
+
+/// `null` is an answer too, unlike no field at all.
+fn told<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Told>, D::Error> {
+    let news = Option::<News>::deserialize(from)?;
+    Ok(Some(news.map_or(Told::Unknown, Told::News)))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Reported {
+    pub(crate) panel: News,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct News {
+    pub(crate) cursor: String,
+    pub(crate) settings: Option<Settings>,
+    #[serde(default)]
+    pub(crate) commands: Vec<Command>,
+    /// For how many seconds somebody watches the screen from afar. An older integration has none.
+    pub(crate) watch: Option<u32>,
+}
+
+/// The answer to a posted frame.
+#[derive(Deserialize)]
+pub(crate) struct Posted {
+    pub(crate) watch: u32,
+}
+
+/// What is set for this panel. What isn't is as the panel has it.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct Settings {
+    pub(crate) style: Option<String>,
+    pub(crate) dark: Option<bool>,
+    pub(crate) keeps_bar: Option<bool>,
+    /// The dashboard to start on.
+    pub(crate) start: Option<String>,
+    pub(crate) scale: Option<f32>,
+    pub(crate) font_scale: Option<f32>,
+    pub(crate) layout: Option<String>,
+}
+
+/// Something to do. One of a kind this doesn't know is left.
+#[derive(Deserialize)]
+pub(crate) struct Command {
+    pub(crate) kind: String,
+    pub(crate) dashboard: Option<String>,
+    pub(crate) view: Option<String>,
+    /// How long to show it, from the last touch. 0: until something else is shown.
+    #[serde(default)]
+    pub(crate) seconds: u32,
+}
+
+/// Who the panel is, and what it shows.
+#[derive(Serialize)]
+pub(crate) struct Report<'a> {
+    pub(crate) since: &'a str,
+    pub(crate) name: &'a str,
+    pub(crate) model: &'a str,
+    pub(crate) version: &'a str,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) scale: f32,
+    pub(crate) font_scale: f32,
+    pub(crate) layout: &'a str,
+    pub(crate) style: &'a str,
+    pub(crate) dark: bool,
+    pub(crate) keeps_bar: bool,
+    /// None yet, as it starts.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub(crate) dashboard: &'a str,
+    pub(crate) view: usize,
+    pub(crate) view_title: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub(crate) screen: &'a str,
+    /// What was changed on the panel since the last one.
+    pub(crate) picked: &'a Picked,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub(crate) struct Picked {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) style: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) keeps_bar: Option<bool>,
 }
 
 #[derive(Deserialize)]

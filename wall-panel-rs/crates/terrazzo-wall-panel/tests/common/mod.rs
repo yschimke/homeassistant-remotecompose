@@ -150,14 +150,20 @@ pub fn scaled(scale: f32, size: Size, cards: &[(&[u8], &str)]) -> WallPanel<Rgb5
 /// The same, for a panel with any configuration.
 pub fn scaled_by(config: Config, cards: &[(&[u8], &str)]) -> WallPanel<Rgb565> {
     let mut panel = WallPanel::new(config);
+    fetch(&mut panel, cards);
+    panel
+}
+
+/// Has the panel fetch these cards, from its list of dashboards on.
+pub fn fetch(panel: &mut WallPanel<Rgb565>, cards: &[(&[u8], &str)]) {
     answer(
-        &mut panel,
+        panel,
         200,
         br#"{"dashboards": [{"url_path": "d", "title": "D", "default": true},
             {"url_path": "d2", "title": "D2"}]}"#,
     );
     answer(
-        &mut panel,
+        panel,
         200,
         br#"{"dashboard": "d", "etag": "e", "views": [{"index": 0, "path": "v", "title": "V"}]}"#,
     );
@@ -174,11 +180,10 @@ pub fn scaled_by(config: Config, cards: &[(&[u8], &str)]) -> WallPanel<Rgb565> {
         screens.join(","),
         entries.join(",")
     );
-    answer(&mut panel, 200, first.as_bytes());
+    answer(panel, 200, first.as_bytes());
     for (n, (design, _)) in cards.iter().enumerate() {
-        assert_eq!(answer(&mut panel, 200, design), format!("/rc/{n}"));
+        assert_eq!(answer(panel, 200, design), format!("/rc/{n}"));
     }
-    panel
 }
 
 /// Answers a poll with changed values of the first card.

@@ -12,17 +12,18 @@ pub(crate) enum Hold {
     /// None is, or it has moved.
     #[default]
     No,
-    /// It is down here, since the first frame after it came.
+    /// It is down here, since then, or else since the first frame after it came.
     Maybe(TouchEvent, Option<u64>),
     /// It has been a hold, and is still down: the rest of the touch does nothing.
     Done,
 }
 
 impl Hold {
-    /// Takes the next touch, wherever it is. False when nothing else is to get it.
-    pub(crate) fn follow(&mut self, touch: TouchEvent) -> bool {
+    /// Takes the next touch, wherever it is, and when it was if that is known. False when nothing else
+    /// is to get it.
+    pub(crate) fn follow(&mut self, touch: TouchEvent, at: Option<u64>) -> bool {
         match (touch.phase, *self) {
-            (TouchPhase::Down, _) => *self = Self::Maybe(touch, None),
+            (TouchPhase::Down, _) => *self = Self::Maybe(touch, at),
             (TouchPhase::Drag, Self::Done) => return false,
             (TouchPhase::Drag, Self::Maybe(start, _)) => {
                 let strayed = (touch.x - start.x).abs().max((touch.y - start.y).abs());

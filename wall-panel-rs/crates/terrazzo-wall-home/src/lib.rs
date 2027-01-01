@@ -248,10 +248,33 @@ impl Home {
     ) -> Result<Answer, Error> {
         let post = match request.method {
             Method::Get => None,
-            Method::Post => Some(("application/json", request.body.as_str())),
+            Method::Post => Some(("application/json", request.body.as_bytes())),
         };
+        self.exchange(stream, &request.path, post, now_ms).await
+    }
+
+    /// Posts bytes that no [`Request`] has, such as what is on the screen. As with [`ask`](Self::ask),
+    /// sign in before it if that is needed.
+    pub async fn post_bytes<S: Read + Write>(
+        &mut self,
+        stream: &mut S,
+        path: &str,
+        body: &[u8],
+        now_ms: u64,
+    ) -> Result<Answer, Error> {
+        let post = Some(("application/octet-stream", body));
+        self.exchange(stream, path, post, now_ms).await
+    }
+
+    async fn exchange<S: Read + Write>(
+        &mut self,
+        stream: &mut S,
+        path: &str,
+        post: Option<(&str, &[u8])>,
+        now_ms: u64,
+    ) -> Result<Answer, Error> {
         let token = Some(self.token.as_str());
-        let answer = http::exchange(stream, &self.server, &request.path, token, post).await?;
+        let answer = http::exchange(stream, &self.server, path, token, post).await?;
         self.heed(&answer, now_ms);
         if answer.status == UNAUTHORIZED {
             // Whatever this token was good for. One that was given can't be replaced.
@@ -313,7 +336,7 @@ impl Home {
         body: &str,
         now_ms: u64,
     ) -> Result<Vec<u8>, Error> {
-        let post = Some((kind, body));
+        let post = Some((kind, body.as_bytes()));
         let answer = http::exchange(stream, &self.server, path, None, post).await?;
         self.heed(&answer, now_ms);
         if answer.status != OK {

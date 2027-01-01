@@ -15,6 +15,7 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use embedded_io_async::{Read, Write};
 use terrazzo_wall_client::{Method, Request};
+use terrazzo_wall_frames::Frame;
 use terrazzo_wall_home::{Access, Answer, DEMO, DEMO_GUEST, Error, Home, Server, SignedIn};
 use terrazzo_wall_remote::Connection;
 use terrazzo_wall_sample::{self as sample, Sample};
@@ -64,6 +65,8 @@ const SIGN_IN: Duration = Duration::from_secs(30);
 /// After this long without a request, the server may have closed the connection. A tap isn't posted
 /// on it then: if there is no answer, nobody knows whether it was done.
 const IDLE: Duration = Duration::from_secs(10);
+/// How long a frame may take: the next poll waits for it.
+const POST: Duration = Duration::from_secs(15);
 /// An answer goes to PSRAM from this size on: see `memory.rs`.
 const ROOM: usize = 16 * 1024;
 
@@ -84,6 +87,12 @@ pub(crate) static NEWS: Channel<CriticalSectionRawMutex, News, 2> = Channel::new
 /// Asks to give up the request being made. One that comes too late or too early does nothing, so
 /// the panel asks until it hears.
 pub(crate) static GIVE_UP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// What is on the glass, to post where somebody watches it, and where that is. The panel sends one, and
+/// waits for what [`POSTED`] says.
+pub(crate) static FRAMES: Channel<CriticalSectionRawMutex, (String, Frame), 1> = Channel::new();
+/// The status and body of the answer to it. 0: there was none.
+pub(crate) static POSTED: Signal<CriticalSectionRawMutex, (u16, Vec<u8>)> = Signal::new();
 
 static CONNECTION: Mutex<CriticalSectionRawMutex, Option<Connection>> = Mutex::new(None);
 
@@ -238,12 +247,35 @@ async fn serve<S: Read + Write>(
             }
         }
         is_fresh = false;
-        let idle = Instant::now();
-        request = next().await;
+        let mut idle = Instant::now();
+        request = loop {
+            match select(next(), FRAMES.receive()).await {
+                Either::First(request) => break request,
+                Either::Second((path, frame)) => {
+                    if !post(stream, home, &path, &frame).await {
+                        return None;
+                    }
+                    idle = Instant::now();
+                }
+            }
+        };
         if request.method == Method::Post && idle.elapsed() > IDLE {
             return Some(request);
         }
     }
+}
+
+/// Posts what is on the glass. False if the connection is of no more use.
+async fn post<S: Read + Write>(stream: &mut S, home: &mut Home, path: &str, frame: &Frame) -> bool {
+    let body = frame.body();
+    let now = Instant::now().as_millis();
+    let answer = with_timeout(POST, home.post_bytes(stream, path, &body, now)).await;
+    let (status, body, keeps) = match answer {
+        Ok(Ok(answer)) => (answer.status, answer.body, answer.keeps),
+        _ => (0, Vec::new(), false),
+    };
+    POSTED.signal((status, body));
+    keeps
 }
 
 /// Makes one request, and signs in before it if that is needed.

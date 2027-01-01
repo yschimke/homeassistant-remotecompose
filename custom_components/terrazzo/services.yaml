@@ -11,3 +11,28 @@ save_camera_picture:
       example: /media/security/last_person.jpg
       selector:
         text:
+show_on_wall_panel:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          multiple: true
+          filter:
+            - integration: terrazzo
+    dashboard:
+      example: wall-panel
+      selector:
+        text:
+    view:
+      example: front-door
+      selector:
+        text:
+    entity_id:
+      example: camera.front_door
+      selector:
+        entity:
+    duration:
+      example: "00:00:30"
+      selector:
+        duration:

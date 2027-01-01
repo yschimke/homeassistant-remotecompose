@@ -6,7 +6,7 @@ use std::path::Path;
 use embedded_graphics::Pixel;
 use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::{Dimensions, OriginDimensions, Point, Size};
-use embedded_graphics::pixelcolor::{Rgb565, Rgb888, RgbColor};
+use embedded_graphics::pixelcolor::{IntoStorage, Rgb565, Rgb888, RgbColor};
 use rc_player::ReadPixels;
 
 use crate::Failure;
@@ -22,6 +22,14 @@ impl Screen {
             size: Size::new(width, height),
             pixels: vec![Rgb565::BLACK; (width * height) as usize],
         }
+    }
+
+    /// Each pixel as the panel has it.
+    pub(crate) fn raw(&self) -> Vec<u16> {
+        self.pixels
+            .iter()
+            .map(|pixel| pixel.into_storage())
+            .collect()
     }
 
     /// As a PNG.

@@ -4,6 +4,9 @@
 //! finger, so a long frame holds up neither Wi-Fi nor an answer. A tap drops the poll Home
 //! Assistant is holding, is posted, and the poll is asked again.
 //!
+//! While somebody watches the panel in Terrazzo's app, what is on its glass goes to Home Assistant as
+//! it changes, between the other requests.
+//!
 //! After a restart it shows its last pages from flash until Home Assistant answers, in the card style
 //! that was picked on it, and with the bar if that was to stay: see `keep.rs`.
 //!
@@ -21,11 +24,12 @@
 //! | `HA_DASHBOARD` | A dashboard's `url_path`. Without it, the default one. |
 //! | `PANEL_STYLE` | The card style until one is picked on the panel, such as `ev-dash`. Without it, `home-assistant`. The README says which suit a panel. |
 //! | `PANEL_KEEPS_BAR` | Set, the bar stays below the cards until its pin is tapped on the panel. |
-//! | `PANEL_SCALE` | How large to draw: `2` is twice the size, with half as much across and down, and `1.5` works too. Without it, 1. Build it with `--no-default-features --features fonts-2x` (or `fonts-1.5x`, or `fonts-1.5x-text-2x` for text at 4/3 of that), as `image.sh` does, or large text is in the plain font. |
-//! | `PANEL_FONT_SCALE` | How much larger to draw text, on top of `PANEL_SCALE`: `1.33333` with a scale of `1.5` is twice its size. Without it, 1. |
+//! | `PANEL_SCALE` | How large to draw: `2` is twice the size, with half as much across and down, and `1.5` works too. Without it, 1. Home Assistant can set another. Build it with `--no-default-features --features fonts-any`, as `image.sh` does, or large text is in the plain font. |
+//! | `PANEL_FONT_SCALE` | How much larger to draw text, on top of `PANEL_SCALE`: `1.33333` with a scale of `1.5` is twice its size. Without it, 1. Home Assistant can set another. |
 //! | `HA_IS_MADE_UP` | Set, nothing in that Home Assistant is real, so the panel takes taps from the network. |
 //! | `PANEL_DEMO` | Set, the panel shows the public demo, whatever the three before say. |
 //! | `PANEL_VERSION` | What the build calls itself. |
+//! | `PANEL_NAME` | What Home Assistant calls the panel until it gets a name there. Without it, `Wall panel`. |
 //! | `PANEL_WAITS_FOR_WIFI` | Set, the made-up home waits for the network, or 10 seconds. |
 //!
 //! The firmware has the key, the token and the password in it in plain text. Don't share a build.
@@ -39,7 +43,7 @@
 //! - Names that end in `.local`, or answers in chunks, which some proxies send.
 //! - Answers over 512 KB. The screen says so.
 //! - The time of day. Nothing sets the clock, so a design that shows it is wrong.
-//! - Settings other than the card style and whether the bar stays, cameras, fonts of a design's own, and dimming.
+//! - Cameras, fonts of a design's own, and dimming.
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
@@ -62,21 +66,24 @@ mod remote;
 mod second_core;
 mod stage;
 mod tls;
+mod touches;
 mod ui;
 mod wifi;
 
+use alloc::format;
 use alloc::string::String;
 
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
 use esp_hal::clock::CpuClock;
+use esp_hal::efuse;
 use esp_hal::system::Stack;
 use esp_hal::timer::timg::TimerGroup;
 use esp_rtos::embassy::Executor;
 use esp32s3_touch_lcd_7::panel::{HEIGHT, WIDTH};
 use esp32s3_touch_lcd_7::panel_pins;
 use static_cell::{ConstStaticCell, StaticCell};
-use terrazzo_wall_client::Config;
+use terrazzo_wall_client::{Config, Identity};
 use terrazzo_wall_remote::Key;
 use terrazzo_wall_slots::record::Mode;
 
@@ -169,6 +176,8 @@ async fn main(spawner: Spawner) {
             keeps_bar: picked
                 .keeps_bar
                 .unwrap_or(option_env!("PANEL_KEEPS_BAR").is_some()),
+            set_up: picked.set_up.unwrap_or_default(),
+            identity: Some(identity()),
             ..Config::default()
         };
         let last_run = life.trouble();
@@ -189,6 +198,9 @@ async fn main(spawner: Spawner) {
         );
     }
 
+    if mode == Mode::Normal {
+        touches::start(peripherals.FROM_CPU_INTR3);
+    }
     if mode == Mode::Normal
         && let Ok(keep) = keep::write(life)
     {
@@ -229,6 +241,20 @@ async fn main(spawner: Spawner) {
             join(online, memory::as_home(screen)).await;
         }
         Mode::Safe => online.await,
+    }
+}
+
+/// Who this panel is to Home Assistant: by its chip's address, so that an update changes nothing.
+fn identity() -> Identity {
+    let mut id = String::from("esp32s3-");
+    for byte in efuse::base_mac_address().as_bytes() {
+        id.push_str(&format!("{byte:02x}"));
+    }
+    Identity {
+        id,
+        name: option_env!("PANEL_NAME").unwrap_or("Wall panel").into(),
+        model: "ESP32-S3-Touch-LCD-7".into(),
+        version: life::VERSION.into(),
     }
 }
 

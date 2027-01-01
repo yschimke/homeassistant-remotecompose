@@ -13,8 +13,8 @@ publish = false
 
 [dependencies]
 terrazzo-wall-client = { path = "../terrazzo-wall-client" }
-rc-codec = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "930189f12f81a3218c0187c4a0386c3d4b9bd737" }
-rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "930189f12f81a3218c0187c4a0386c3d4b9bd737", features = ["deep-nesting", "dim-alpha"] }
+rc-codec = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "0c7f74b6640f5416c21b5170c1eed33e4c7b02f1" }
+rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "0c7f74b6640f5416c21b5170c1eed33e4c7b02f1", features = ["deep-nesting", "dim-alpha"] }
 embedded-graphics = { version = "0.8.2", default-features = false }
 # As they are here, neither has unsafe code or needs an operating system.
 minipng = "1.0.0"
@@ -28,6 +28,8 @@ fonts-1x = []
 fonts-2x = []
 # For a scale of 1.5 with text at 4/3 on top of it, 122 KB.
 "fonts-1.5x-text-2x" = []
+# For a panel whose size is chosen in Home Assistant: all of them, 407 KB.
+fonts-any = ["fonts-1x", "fonts-1.5x", "fonts-1.5x-text-2x", "fonts-2x"]
 # Changes to what is on the screen, to time how it is drawn.
 bench = ["rc-player/timing"]
 # The fonts of the rugged and trinitron card styles too, which take 64 KB.
@@ -35,7 +37,7 @@ more-fonts = []
 
 [dev-dependencies]
 ab_glyph = "0.2.32"
-rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "930189f12f81a3218c0187c4a0386c3d4b9bd737" }
+rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "0c7f74b6640f5416c21b5170c1eed33e4c7b02f1" }
 png = "0.18.1"
 
 # As in the workspace above, which this can't inherit from.

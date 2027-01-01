@@ -125,6 +125,8 @@ internal fun SettingsScreen(
   onOpenSyncDiagnostics: (() -> Unit)?,
   /** Which of Home Assistant's dashboards the switcher lists; null in demo mode. */
   onManageDashboards: (() -> Unit)? = null,
+  /** The wall panels; null where this home has none to manage. */
+  onWallPanels: (() -> Unit)? = null,
   /** The debug logs view, offered while "Show logs view" is on. */
   onOpenLogs: (() -> Unit)? = null,
 ) {
@@ -336,6 +338,15 @@ internal fun SettingsScreen(
             title = "Manage dashboards",
             summary = "Choose which Home Assistant dashboards the dashboard switcher lists.",
             modifier = Modifier.clickable(onClick = manage),
+          ) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+          }
+        }
+        onWallPanels?.let { open ->
+          SettingRow(
+            title = "Wall panels",
+            summary = "See what each one shows, and choose its views, cards and sizes.",
+            modifier = Modifier.clickable(onClick = open),
           ) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
           }
