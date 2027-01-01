@@ -90,6 +90,7 @@ fn a_press_is_marked_at_once_and_a_tap_until_it_is_answered() {
     let (mut panel, mut frames, clean) = tile();
     let drawn = frames.drawn;
     touch(&mut panel, TouchPhase::Down, 200.0, 28.0);
+    assert!(!frames.mark(&mut panel, 40), "it may become a swipe");
     assert!(frames.mark(&mut panel, 100), "before anything is drawn");
     let pressed = frames.shown.pixels.clone();
     assert!(pressed != clean);
@@ -149,6 +150,7 @@ fn a_finger_that_slides_away_takes_the_mark_with_it_and_sends_nothing() {
     for x in [212.0, 320.0] {
         let (mut panel, mut frames, clean) = tile();
         touch(&mut panel, TouchPhase::Down, 200.0, 28.0);
+        frames.mark(&mut panel, 40);
         assert!(frames.mark(&mut panel, 100));
         touch(&mut panel, TouchPhase::Drag, x, 28.0);
         assert!(frames.mark(&mut panel, 110), "at once");
@@ -321,9 +323,10 @@ fn a_finger_that_comes_down_stops_what_is_being_drawn() {
         assert!(frames.shown.pixels == before);
         // Now the touch is taken, and the mark is there before the rest.
         touch(&mut panel, TouchPhase::Down, 200.0, 28.0);
-        assert!(frames.mark(&mut panel, 101));
+        assert!(!frames.mark(&mut panel, 101));
+        assert!(frames.mark(&mut panel, 161));
         touch(&mut panel, TouchPhase::Cancel, 200.0, 28.0);
-        assert!(frames.mark(&mut panel, 102));
+        assert!(frames.mark(&mut panel, 162));
     }
     LEFT.store(usize::MAX, Relaxed);
     frames.turn(&mut panel, 200);
@@ -415,4 +418,54 @@ fn nothing_flashes_up_when_an_answer_comes_just_as_it_says_that_it_waits() {
     assert!(frames.shown.pixels == sending && sending != clean);
     assert!(frames.mark(&mut panel, 650));
     assert!(frames.shown.pixels == clean);
+}
+
+#[test]
+fn a_swipe_that_begins_on_a_card_never_shows_a_ring() {
+    let (mut panel, mut frames, clean) = tile();
+    touch(&mut panel, TouchPhase::Down, 200.0, 28.0);
+    assert!(!frames.mark(&mut panel, 100));
+    touch(&mut panel, TouchPhase::Drag, 205.0, 28.0);
+    assert!(!frames.mark(&mut panel, 120));
+    // It is slow, and hasn't gone far enough to be one yet.
+    assert!(!frames.mark(&mut panel, 300));
+    touch(&mut panel, TouchPhase::Drag, 260.0, 28.0);
+    assert!(!frames.mark(&mut panel, 320));
+    touch(&mut panel, TouchPhase::Up, 260.0, 28.0);
+    assert!(!frames.mark(&mut panel, 340));
+    assert!(frames.shown.pixels == clean);
+}
+
+#[test]
+fn a_finger_that_rests_on_a_card_gets_its_ring_after_a_moment() {
+    let (mut panel, mut frames, clean) = tile();
+    touch(&mut panel, TouchPhase::Down, 200.0, 28.0);
+    assert!(!frames.mark(&mut panel, 100));
+    touch(&mut panel, TouchPhase::Drag, 201.0, 29.0);
+    assert!(!frames.mark(&mut panel, 159));
+    assert!(frames.mark(&mut panel, 160));
+    assert!(frames.shown.pixels != clean);
+}
+
+#[test]
+fn a_short_tap_on_a_card_shows_as_soon_as_the_finger_lifts() {
+    for strays in [0.0, 5.0] {
+        let (mut panel, mut frames, clean) = tile();
+        touch(&mut panel, TouchPhase::Down, 200.0, 28.0);
+        assert!(!frames.mark(&mut panel, 100));
+        touch(&mut panel, TouchPhase::Drag, 200.0 + strays, 28.0);
+        touch(&mut panel, TouchPhase::Up, 200.0 + strays, 28.0);
+        assert!(frames.mark(&mut panel, 130));
+        assert!(frames.shown.pixels != clean);
+        next_post(&mut panel);
+    }
+}
+
+#[test]
+fn a_ring_stays_when_its_card_is_tapped_again() {
+    let (mut panel, mut frames, _) = tile();
+    tap(&mut panel, 200.0, 28.0);
+    assert!(frames.mark(&mut panel, 100));
+    touch(&mut panel, TouchPhase::Down, 200.0, 28.0);
+    assert!(!frames.mark(&mut panel, 180), "it doesn't go and come");
 }

@@ -30,6 +30,11 @@ const HELD: u64 = 1000;
 const FAILS: u64 = 3000;
 /// What is no larger than this, in dp, is tinted all over. Anything else gets a ring.
 const SMALL: f32 = 72.0;
+/// How long a finger is on that before it gets its ring, in milliseconds: swipes begin there too, and
+/// most have moved by then. One that lifts before is a tap, and shows at once.
+const SWIPES: u64 = 60;
+/// A finger that has moved this far by then, in dp, gets none. One that rests moves less.
+const MOVES: f32 = 3.0;
 /// How thick a ring is, in dp, and how round the corners of something large are.
 const RING: f32 = 3.0;
 const CORNER: f32 = 12.0;
@@ -63,6 +68,19 @@ struct Finger {
     start: [f32; 2],
     /// It is where lifting it taps.
     is_on: bool,
+    /// Since when it is down, once that is known.
+    since: Option<u64>,
+    /// What it is on was marked already, so that stays.
+    is_again: bool,
+    has_moved: bool,
+}
+
+impl Finger {
+    /// Whether it may yet become a swipe, or already is on its way to one.
+    fn may_swipe(&mut self, now: u64) -> bool {
+        let since = now.saturating_sub(*self.since.get_or_insert(now));
+        !self.is_again && !is_small(self.area) && (self.has_moved || since < SWIPES)
+    }
 }
 
 #[derive(Debug)]
@@ -143,6 +161,10 @@ fn is_any_on_another(areas: &[Area]) -> bool {
     })
 }
 
+fn is_small([left, top, right, bottom]: Area) -> bool {
+    (right - left).max(bottom - top) <= SMALL
+}
+
 /// Which of a host's two frames.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Which {
@@ -189,6 +211,9 @@ impl<C: PanelColor> Marks<C> {
             area,
             start: [touch.x, touch.y],
             is_on: true,
+            since: None,
+            is_again: self.marks.iter().any(|mark| mark.area == area),
+            has_moved: false,
         });
         if let Some(mark) = self.of(area) {
             mark.since = None;
@@ -216,9 +241,11 @@ impl<C: PanelColor> Marks<C> {
             return;
         };
         let [x, y] = finger.start;
-        if (touch.x - x).abs() > SLOP || (touch.y - y).abs() > SLOP {
+        let moved = (touch.x - x).abs().max((touch.y - y).abs());
+        if moved > SLOP {
             self.drop_finger();
         } else {
+            finger.has_moved |= moved > MOVES;
             finger.is_on = is_in(finger.area, touch.x, touch.y);
         }
     }
@@ -311,6 +338,7 @@ impl<C: PanelColor> Marks<C> {
 
     /// What is to be marked now.
     fn looks(&mut self, now: u64) -> Vec<Look> {
+        let may_swipe = (self.finger.as_mut()).is_some_and(|finger| finger.may_swipe(now));
         let finger = self.finger;
         self.marks.retain(|mark| {
             finger.is_some_and(|finger| finger.area == mark.area)
@@ -326,7 +354,7 @@ impl<C: PanelColor> Marks<C> {
             let lasts = if mark.waits > 0 { SOON } else { SHOWS };
             let is_pressed = on.map_or_else(
                 || mark.since.is_none_or(|at| now < at.saturating_add(lasts)),
-                |finger| finger.is_on,
+                |finger| finger.is_on && !(may_swipe && mark.since.is_none()),
             );
             let has_failed = mark
                 .failed
@@ -360,7 +388,9 @@ impl<C: PanelColor> Marks<C> {
             let sending = mark.sending.map(|at| at.saturating_add(SHOWS));
             [press, soon, sending, fails]
         });
-        let next = ends.flatten().filter(|&end| end > now).min()?;
+        let ring = self.finger.and_then(|finger| finger.since);
+        let ring = ring.map(|at| at.saturating_add(SWIPES));
+        let next = ends.flatten().chain(ring).filter(|&end| end > now).min()?;
         u32::try_from(next.saturating_sub(now)).ok()
     }
 
@@ -498,7 +528,7 @@ fn paint<C: PanelColor, D: ReadPixels<Color = C>>(
 ) -> Result<(), D::Error> {
     let [left, top, right, bottom] = look.area.map(|side| side * scale);
     let (width, height) = (right - left, bottom - top);
-    let is_small = width.max(height) <= SMALL * scale;
+    let is_small = is_small(look.area);
     let corner = if is_small {
         width.min(height)
     } else {
