@@ -161,6 +161,11 @@ impl Home {
         &self.server
     }
 
+    /// Whether it signs in for its token.
+    pub fn is_guest(&self) -> bool {
+        matches!(self.access, Access::Guest(_))
+    }
+
     /// Whether [`sign_in`](Self::sign_in) has to come before the next request.
     pub fn needs_sign_in(&self, now_ms: u64) -> bool {
         matches!(self.access, Access::Guest(_))

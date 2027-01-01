@@ -1,10 +1,17 @@
 //! The network task: makes the requests the panel asks for, one at a time, on a connection that
 //! stays open. Dropping a request closes it, as Home Assistant may still be holding a poll.
+//!
+//! What the panel tells of itself after each page has a [connection of its own](Lane::Reports), which
+//! stays open too. Else each page would end the poll and then connect twice, and that work at the same
+//! time as the drawing keeps the screen's rows waiting for memory.
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use embassy_futures::select::{Either, select};
+use core::future::pending;
+
+use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_net::Stack;
 use embassy_net::dns::DnsQueryType;
 use embassy_net::tcp::TcpSocket;
@@ -14,6 +21,7 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use embedded_io_async::{Read, Write};
+use portable_atomic::{AtomicBool, Ordering::Relaxed};
 use terrazzo_wall_client::{Method, Request};
 use terrazzo_wall_frames::Frame;
 use terrazzo_wall_home::{Access, Answer, DEMO, DEMO_GUEST, Error, Home, Server, SignedIn};
@@ -21,6 +29,7 @@ use terrazzo_wall_remote::Connection;
 use terrazzo_wall_sample::{self as sample, Sample};
 
 use crate::log;
+use crate::remote;
 use crate::tls::Tls;
 use crate::wifi;
 
@@ -67,6 +76,11 @@ const SIGN_IN: Duration = Duration::from_secs(30);
 const IDLE: Duration = Duration::from_secs(10);
 /// How long a frame may take: the next poll waits for it.
 const POST: Duration = Duration::from_secs(15);
+/// What may be on its way in, and out.
+pub(crate) const INCOMING: usize = 4096;
+pub(crate) const OUTGOING: usize = 1024;
+/// The last step of connecting.
+const CONNECTED: &str = "connected";
 /// An answer goes to PSRAM from this size on: see `memory.rs`.
 const ROOM: usize = 16 * 1024;
 
@@ -87,6 +101,16 @@ pub(crate) static NEWS: Channel<CriticalSectionRawMutex, News, 2> = Channel::new
 /// Asks to give up the request being made. One that comes too late or too early does nothing, so
 /// the panel asks until it hears.
 pub(crate) static GIVE_UP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// A report to make beside the poll, while [`takes_reports`]. The panel sends one, and waits for its
+/// news.
+pub(crate) static REPORTS: Channel<CriticalSectionRawMutex, Request, 1> = Channel::new();
+static TAKES_REPORTS: AtomicBool = AtomicBool::new(false);
+
+/// Whether there is a connection for [`REPORTS`].
+pub(crate) fn takes_reports() -> bool {
+    TAKES_REPORTS.load(Relaxed)
+}
 
 /// What is on the glass, to post where somebody watches it, and where that is. The panel sends one, and
 /// waits for what [`POSTED`] says.
@@ -122,6 +146,75 @@ pub(crate) fn home() -> Option<Result<Home, &'static str>> {
     )
 }
 
+/// One of the connections.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lane {
+    /// For all there is to ask.
+    Main,
+    /// For [`REPORTS`], so that the poll on the main one needn't give way.
+    Reports,
+}
+
+impl Lane {
+    async fn next(self) -> Request {
+        match self {
+            Self::Main => {
+                let request = REQUESTS.receive().await;
+                GIVE_UP.reset();
+                request
+            }
+            Self::Reports => REPORTS.receive().await,
+        }
+    }
+
+    async fn given_up(self) {
+        match self {
+            Self::Main => GIVE_UP.wait().await,
+            Self::Reports => pending().await,
+        }
+    }
+
+    async fn frame(self) -> (String, Frame) {
+        match self {
+            Self::Main => FRAMES.receive().await,
+            Self::Reports => pending().await,
+        }
+    }
+
+    /// Changes what the status says of the main one.
+    fn note(self, change: impl FnOnce(&mut Connection)) {
+        if self == Self::Main {
+            note(change);
+        }
+    }
+
+    fn step(self, step: &'static str) {
+        self.note(|c| c.step = step);
+    }
+
+    /// Where it failed, if the main one is at `step`.
+    fn failed_at(self, step: &'static str) -> &'static str {
+        match self {
+            Self::Main => step,
+            Self::Reports => CONNECTED,
+        }
+    }
+}
+
+/// Makes reports on a connection of their own for as long as the panel runs. Only where that costs
+/// little: another one with TLS would take tens of KB of the memory that the radio needs, and a guest
+/// would have to sign in twice.
+pub(crate) async fn run_reports(stack: Stack<'static>, home: Option<Home>) -> ! {
+    let Some(home) = home.filter(|home| !home.server().is_tls && !home.is_guest()) else {
+        loop {
+            pending::<()>().await;
+        }
+    };
+    let (incoming, outgoing) = (remote::buffer(INCOMING), remote::buffer(OUTGOING));
+    TAKES_REPORTS.store(true, Relaxed);
+    run(Lane::Reports, stack, home, incoming, outgoing).await
+}
+
 /// Why a step of a request didn't end well.
 enum End {
     /// The panel has something better to do.
@@ -131,10 +224,11 @@ enum End {
 }
 
 async fn within<T>(
+    lane: Lane,
     limit: Duration,
     step: impl Future<Output = Result<T, Error>>,
 ) -> Result<T, End> {
-    match select(with_timeout(limit, step), GIVE_UP.wait()).await {
+    match select(with_timeout(limit, step), lane.given_up()).await {
         Either::First(Ok(done)) => done.map_err(End::Failed),
         Either::First(Err(_)) => Err(End::TimedOut(limit)),
         Either::Second(()) => Err(End::GivenUp),
@@ -142,36 +236,41 @@ async fn within<T>(
 }
 
 /// Makes requests for as long as the panel runs.
-pub(crate) async fn run(stack: Stack<'static>, mut home: Home) -> ! {
+pub(crate) async fn run(
+    lane: Lane,
+    stack: Stack<'static>,
+    mut home: Home,
+    incoming: &mut [u8],
+    outgoing: &mut [u8],
+) -> ! {
     let server = *home.server();
     let mut tls = server.is_tls.then(|| Tls::new(server.host));
     let mut again = None;
     loop {
         let request = match again.take() {
             Some(request) => request,
-            None => next().await,
+            None => lane.next().await,
         };
         if let Some(rest) = home.rest(Instant::now().as_millis()) {
             NEWS.send(News::Answer(request, Ok(rest))).await;
             continue;
         }
-        let (mut incoming, mut outgoing) = ([0; 4096], [0; 1024]);
-        let mut socket = TcpSocket::new(stack, &mut incoming, &mut outgoing);
-        again = match open(stack, &server, &mut socket).await {
-            Err(end) => fail(request, end).await,
+        let mut socket = TcpSocket::new(stack, &mut *incoming, &mut *outgoing);
+        again = match open(lane, stack, &server, &mut socket).await {
+            Err(end) => fail(lane, request, end).await,
             Ok(()) => match &mut tls {
                 None => {
                     count(None);
-                    serve(&mut socket, &mut home, request).await
+                    serve(lane, &mut socket, &mut home, request).await
                 }
                 Some(tls) => {
-                    step("TLS");
+                    lane.step("TLS");
                     let began = Instant::now();
-                    match within(SECURE, tls.open(&mut socket)).await {
-                        Err(end) => fail(request, end).await,
+                    match within(lane, SECURE, tls.open(&mut socket)).await {
+                        Err(end) => fail(lane, request, end).await,
                         Ok(mut stream) => {
                             count(Some(ms(began)));
-                            serve(&mut stream, &mut home, request).await
+                            serve(lane, &mut stream, &mut home, request).await
                         }
                     }
                 }
@@ -183,45 +282,41 @@ pub(crate) async fn run(stack: Stack<'static>, mut home: Home) -> ! {
     }
 }
 
-async fn next() -> Request {
-    let request = REQUESTS.receive().await;
-    GIVE_UP.reset();
-    request
-}
-
 /// Finds Home Assistant and connects to it.
 async fn open(
+    lane: Lane,
     stack: Stack<'static>,
     server: &Server,
     socket: &mut TcpSocket<'_>,
 ) -> Result<(), End> {
     let broken = |why| Error::Broken(why);
-    step("name lookup");
+    lane.step("name lookup");
     let began = Instant::now();
-    let address = within(LOOKUP, async {
+    let address = within(lane, LOOKUP, async {
         let found = stack.dns_query(server.host, DnsQueryType::A).await;
         let found = found.map_err(|error| broken(format!("{error:?}")))?;
         let address = found.first().copied();
         address.ok_or_else(|| broken("the name has no address".into()))
     });
     let address = address.await?;
-    note(|c| c.name_ms = Some(ms(began)));
-    step("connecting");
+    lane.note(|c| c.name_ms = Some(ms(began)));
+    lane.step("connecting");
     let began = Instant::now();
-    within(CONNECT, async {
+    within(lane, CONNECT, async {
         let connected = socket.connect((address, server.port)).await;
         connected.map_err(|error| broken(format!("{error:?}")))
     })
     .await?;
     // A request is written at once, and shouldn't wait for word of the one before.
     socket.set_nagle_enabled(false);
-    note(|c| c.connect_ms = Some(ms(began)));
+    lane.note(|c| c.connect_ms = Some(ms(began)));
     Ok(())
 }
 
 /// Makes requests on one connection for as long as it lasts. Returns one that it turned out too old
 /// for.
 async fn serve<S: Read + Write>(
+    lane: Lane,
     stream: &mut S,
     home: &mut Home,
     mut request: Request,
@@ -231,14 +326,14 @@ async fn serve<S: Read + Write>(
         if let Some(rest) = home.rest(Instant::now().as_millis()) {
             NEWS.send(News::Answer(request, Ok(rest))).await;
         } else {
-            let answer = match ask(stream, home, &request).await {
+            let answer = match ask(lane, stream, home, &request).await {
                 Ok(answer) => answer,
                 Err(End::Failed(Error::Closed | Error::Broken(_)))
-                    if !is_fresh && request.method == Method::Get =>
+                    if !is_fresh && (request.method == Method::Get || request.is_report()) =>
                 {
                     return Some(request);
                 }
-                Err(end) => return fail(request, end).await,
+                Err(end) => return fail(lane, request, end).await,
             };
             let keeps = answer.keeps;
             NEWS.send(News::Answer(request, Ok(answer))).await;
@@ -249,7 +344,7 @@ async fn serve<S: Read + Write>(
         is_fresh = false;
         let mut idle = Instant::now();
         request = loop {
-            match select(next(), FRAMES.receive()).await {
+            match select(lane.next(), lane.frame()).await {
                 Either::First(request) => break request,
                 Either::Second((path, frame)) => {
                     if !post(stream, home, &path, &frame).await {
@@ -259,7 +354,8 @@ async fn serve<S: Read + Write>(
                 }
             }
         };
-        if request.method == Method::Post && idle.elapsed() > IDLE {
+        // A report may come twice.
+        if request.method == Method::Post && !request.is_report() && idle.elapsed() > IDLE {
             return Some(request);
         }
     }
@@ -280,25 +376,26 @@ async fn post<S: Read + Write>(stream: &mut S, home: &mut Home, path: &str, fram
 
 /// Makes one request, and signs in before it if that is needed.
 async fn ask<S: Read + Write>(
+    lane: Lane,
     stream: &mut S,
     home: &mut Home,
     request: &Request,
 ) -> Result<Answer, End> {
     let began = Instant::now();
     if home.needs_sign_in(began.as_millis()) {
-        step("signing in");
-        let how = within(SIGN_IN, home.sign_in(stream, began.as_millis())).await?;
+        lane.step("signing in");
+        let how = within(lane, SIGN_IN, home.sign_in(stream, began.as_millis())).await?;
         let took = ms(began);
-        note(|c| c.sign_in_ms = Some(took));
+        lane.note(|c| c.sign_in_ms = Some(took));
         match how {
             SignedIn::Anew => log!("home: signed in, in {took} ms"),
             SignedIn::Renewed => log!("home: got the next token, in {took} ms"),
         }
     }
-    step("connected");
+    lane.step(CONNECTED);
     let began = Instant::now();
     let limit = Duration::from_millis(request.timeout_ms.into());
-    let answer = within(limit, home.ask(stream, request, began.as_millis())).await?;
+    let answer = within(lane, limit, home.ask(stream, request, began.as_millis())).await?;
     let (status, bytes) = (answer.status, answer.body.len());
     let is_first = connection().is_some_and(|c| c.polls == 0);
     // Not every poll: they would be all there is in the log.
@@ -318,7 +415,7 @@ async fn ask<S: Read + Write>(
 }
 
 /// Tells the panel why there is no answer.
-async fn fail(request: Request, end: End) -> Option<Request> {
+async fn fail(lane: Lane, request: Request, end: End) -> Option<Request> {
     let is_silent = matches!(end, End::TimedOut(_));
     let why = match end {
         End::GivenUp => {
@@ -333,11 +430,11 @@ async fn fail(request: Request, end: End) -> Option<Request> {
     note(|c| {
         c.failures = c.failures.saturating_add(1);
         c.failures_in_a_row = c.failures_in_a_row.saturating_add(1);
-        (step, failures) = (c.step, c.failures_in_a_row);
+        (step, failures) = (lane.failed_at(c.step), c.failures_in_a_row);
     });
     let what = request.what();
     let why = match step {
-        "connected" => format!("{what}: {why}"),
+        CONNECTED => format!("{what}: {why}"),
         step => format!("{step}: {why}"),
     };
     if failures.is_power_of_two() {
@@ -350,10 +447,6 @@ async fn fail(request: Request, end: End) -> Option<Request> {
     note(|c| c.last_error.clone_from(&why));
     NEWS.send(News::Answer(request, Err(why))).await;
     None
-}
-
-fn step(step: &'static str) {
-    note(|c| c.step = step);
 }
 
 /// Notes a new connection, and prints the first few and some of the others.
@@ -385,32 +478,44 @@ pub(crate) async fn run_sample(stack: Option<Stack<'static>>) -> ! {
         let _ = with_timeout(WAIT, stack.wait_config_up()).await;
     }
     let mut home = Sample::new();
+    TAKES_REPORTS.store(true, Relaxed);
     loop {
-        let request = next().await;
-        let news = loop {
-            match home.answer(Instant::now().as_millis(), &request) {
-                sample::Answer::Now(status, answer) => {
-                    let mut body = Vec::new();
-                    if body.try_reserve_exact(answer.len().max(ROOM)).is_err() {
-                        break News::Answer(request, Err(format!("{}", Error::TooLarge)));
-                    }
-                    body.extend_from_slice(&answer);
-                    let keeps = true;
-                    let answer = Answer {
-                        status,
-                        body,
-                        keeps,
-                    };
-                    break News::Answer(request, Ok(answer));
+        let request = match select(Lane::Main.next(), Lane::Reports.next()).await {
+            Either::First(request) | Either::Second(request) => request,
+        };
+        NEWS.send(sample_news(&mut home, request).await).await;
+    }
+}
+
+async fn sample_news(home: &mut Sample, request: Request) -> News {
+    loop {
+        match home.answer(Instant::now().as_millis(), &request) {
+            sample::Answer::Now(status, answer) => {
+                let mut body = Vec::new();
+                if body.try_reserve_exact(answer.len().max(ROOM)).is_err() {
+                    return News::Answer(request, Err(format!("{}", Error::TooLarge)));
                 }
-                sample::Answer::At { ms } => {
-                    let until = Timer::at(Instant::from_millis(ms));
-                    if let Either::Second(()) = select(until, GIVE_UP.wait()).await {
-                        break News::GivenUp;
+                body.extend_from_slice(&answer);
+                let keeps = true;
+                let answer = Answer {
+                    status,
+                    body,
+                    keeps,
+                };
+                return News::Answer(request, Ok(answer));
+            }
+            sample::Answer::At { ms } => {
+                let until = Timer::at(Instant::from_millis(ms));
+                // A report comes beside it, and is answered at once.
+                match select3(until, GIVE_UP.wait(), REPORTS.receive()).await {
+                    Either3::First(()) => {}
+                    Either3::Second(()) => return News::GivenUp,
+                    Either3::Third(report) => {
+                        let news = Box::pin(sample_news(home, report)).await;
+                        NEWS.send(news).await;
                     }
                 }
             }
-        };
-        NEWS.send(news).await;
+        }
     }
 }

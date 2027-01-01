@@ -281,6 +281,7 @@ impl<C: PanelColor> WallPanel<C> {
         let scales = [self.scale, self.font_scale];
         let playing = Playing::<C>::load(design, self.document_size(), scales, Vec::new());
         note(&mut self.loaded, design.0, &playing);
+        self.client.screen_busy();
         true
     }
 
@@ -293,6 +294,18 @@ impl<C: PanelColor> WallPanel<C> {
             self.asked = self.place();
         }
         step
+    }
+
+    /// The host does something for the screen that the panel doesn't know of, such as copying a frame, or
+    /// a finger that rests on it. Reports wait for that as they do for what is drawn: see
+    /// [`WallClient::screen_busy`].
+    pub fn screen_busy(&mut self) {
+        self.client.screen_busy();
+    }
+
+    /// What to ask beside a poll that is held. See [`WallClient::report_beside`].
+    pub fn report_beside(&mut self) -> Option<Request> {
+        self.client.report_beside()
     }
 
     /// The answer to a request. See [`WallClient::handle`].
@@ -495,6 +508,7 @@ impl<C: PanelColor> WallPanel<C> {
 
     fn follow(&mut self, touch: TouchEvent, at: Option<u64>, is_late: bool) {
         self.client.touched();
+        self.client.screen_busy();
         let touch = TouchEvent {
             x: touch.x / self.scale,
             y: touch.y / self.scale,
@@ -782,6 +796,9 @@ impl<C: PanelColor> WallPanel<C> {
                 &mut target,
                 fonts,
             )?;
+        }
+        if target.any || is_turned || self.has_pictures {
+            self.client.screen_busy();
         }
         self.since_turn = match self.since_turn {
             SinceTurn::Showing => SinceTurn::Shown,

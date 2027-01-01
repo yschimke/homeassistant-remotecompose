@@ -22,8 +22,8 @@ use static_cell::StaticCell;
 
 use crate::log;
 
-/// DHCP, DNS, a request to Home Assistant, one to this panel, and one that is closing.
-const SOCKETS: usize = 6;
+/// DHCP, DNS, two connections to Home Assistant, two to this panel, and one that is closing.
+const SOCKETS: usize = 7;
 
 static SIGNAL: AtomicI32 = AtomicI32::new(0);
 static LINKS_LOST: AtomicU32 = AtomicU32::new(0);

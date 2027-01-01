@@ -135,7 +135,7 @@ pub(crate) async fn serve(stack: Stack<'static>, key: Key, life: &'static Life) 
 }
 
 /// For as long as the panel runs, in PSRAM where there is any: the radio needs the chip's own memory.
-fn buffer(size: usize) -> &'static mut [u8] {
+pub(crate) fn buffer(size: usize) -> &'static mut [u8] {
     let mut buffer = Vec::new_in(ExternalMemory);
     if buffer.try_reserve_exact(size).is_ok() {
         buffer.resize(size, 0);
