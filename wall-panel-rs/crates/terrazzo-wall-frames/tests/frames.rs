@@ -144,3 +144,15 @@ fn a_run_longer_than_a_count_is_cut() {
     assert_eq!(rows, [96; 5], "a few rows at a time");
     assert_eq!(watcher.pixels, glass);
 }
+
+#[test]
+fn rows_without_runs_take_more_than_one_block() {
+    let (mut sender, mut watcher) = (Sender::default(), Watcher::default());
+    let glass: Vec<u16> = (0..800 * 96_u32)
+        .map(|i| (i.wrapping_mul(40503) >> 4) as u16)
+        .collect();
+    let body = sender.take(&glass, 800, None).unwrap().body();
+    assert!(body.len() > 2 * usize::from(u16::MAX), "{}", body.len());
+    watcher.read(&body).unwrap();
+    assert_eq!(watcher.pixels, glass);
+}

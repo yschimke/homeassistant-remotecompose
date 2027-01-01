@@ -16,16 +16,18 @@
 //! | 2, 2 | Where the finger is on the glass, or 65535 twice |
 //! | 2 | How many spans of rows follow |
 //! | 2, 2 each | A span's first row and its count |
-//! | the rest | The spans' RGB565 pixels, packed in runs and then in zlib's format |
+//! | the rest | The spans' RGB565 pixels, packed in runs, in zlib's format |
 //!
 //! A run is a `u16`. Its lowest 15 bits are a count of pixels. With the highest bit set, one pixel
 //! follows, which goes on for that many. Without it, that many follow.
+//!
+//! The runs are in zlib's format so that they can be packed tighter without a change for the reader.
+//! They are only stored in it: a panel's screen is a few tens of kilobytes of runs, and the tables to
+//! find more in them don't fit on the stack of a small chip's task.
 #![no_std]
 extern crate alloc;
 
 use alloc::vec::Vec;
-
-use miniz_oxide::deflate::compress_to_vec_zlib;
 
 const MAGIC: [u8; 4] = *b"ROWS";
 /// No finger is on the glass.
@@ -38,8 +40,12 @@ const SHORTEST: usize = 3;
 const ROWS: u16 = 96;
 /// Of a row that the watcher doesn't have: no row's hash.
 const LACKS: u64 = 0;
-/// The fastest there is: runs leave little to find.
-const LEVEL: u8 = 1;
+/// zlib's header, for a window of 32 KB and the fastest level.
+const ZLIB: [u8; 2] = [0x78, 0x01];
+/// The largest prime below 2^16, as Adler-32 has it.
+const ADLER: u32 = 65521;
+/// How many bytes Adler-32's sums take before they have to be reduced.
+const ADLER_BYTES: usize = 5552;
 
 /// Where a finger is, in pixels from the left and the top.
 pub type Finger = (u16, u16);
@@ -169,7 +175,7 @@ impl Frame {
         }
         let mut runs = Vec::new();
         pack(&self.pixels, &mut runs);
-        body.extend(compress_to_vec_zlib(&runs, LEVEL));
+        store(&runs, &mut body);
         body
     }
 }
@@ -211,4 +217,37 @@ fn put_plain(pixels: &[u16], out: &mut Vec<u8>) {
         out.extend((some.len() as u16).to_le_bytes());
         out.extend(some.iter().flat_map(|pixel| pixel.to_le_bytes()));
     }
+}
+
+/// Puts `bytes` in zlib's format as they are.
+fn store(bytes: &[u8], out: &mut Vec<u8>) {
+    out.extend(ZLIB);
+    let mut blocks = bytes.chunks(usize::from(u16::MAX));
+    // There is at least one block, and the last one says so.
+    let mut block = blocks.next().unwrap_or_default();
+    loop {
+        let next = blocks.next();
+        let length = block.len() as u16;
+        out.push(u8::from(next.is_none()));
+        out.extend(length.to_le_bytes());
+        out.extend((!length).to_le_bytes());
+        out.extend_from_slice(block);
+        match next {
+            Some(next) => block = next,
+            None => break,
+        }
+    }
+    out.extend(adler32(bytes).to_be_bytes());
+}
+
+fn adler32(bytes: &[u8]) -> u32 {
+    let (mut a, mut b) = (1_u32, 0_u32);
+    for some in bytes.chunks(ADLER_BYTES) {
+        for byte in some {
+            a = a.wrapping_add(u32::from(*byte));
+            b = b.wrapping_add(a);
+        }
+        (a, b) = (a % ADLER, b % ADLER);
+    }
+    b << 16 | a
 }

@@ -382,7 +382,7 @@ exactly what hangs on the wall, and follows a finger on it. The body is
 [`terrazzo-wall-frames`](../../wall-panel-rs/crates/terrazzo-wall-frames)'s: `ROWS`, the width and
 height (u16), the frame's number and the one it changes, or 0 for the first of a whole screen (u32), the finger's x and y
 (u16, 65535 for none), how many spans of rows there are (u16), each span's first row and count (u16), and
-then those rows as zlib-packed runs of RGB565. All numbers are little-endian. The answer is
+then those rows as runs of RGB565 in zlib's format. All numbers are little-endian. The answer is
 `{"watch": 60}`, in seconds: at 0 the panel stops. 409 is for a frame that changes one Home Assistant
 doesn't have: send the whole screen again.
 

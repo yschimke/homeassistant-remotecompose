@@ -8,9 +8,6 @@ license.workspace = true
 rust-version = "1.88"
 publish = false
 
-[dependencies]
-miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
-
 [dev-dependencies]
 miniz_oxide = { version = "0.9", features = ["with-alloc"] }
 
