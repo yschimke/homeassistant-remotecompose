@@ -124,6 +124,7 @@ One endpoint does both the initial load and the updates, for many cards at once:
 | `panel`, `panel_since` | A [panel Home Assistant knows](#panels-home-assistant-knows): its id, and the `cursor` of what it was last told. The poll also ends when there is something for it, and the answer then has `panel`. |
 | `home` | The panel's home dashboard (a `url_path`): the settings dashboard marks it. Other dashboards ignore it. |
 | `card_background` | With a small player: the colour behind each card, as `rrggbb`. Only the `home-assistant` style takes it; every other keeps its own. |
+| `layout` | How cards share a screen: `compact` (as without it) or `rich`, which fills screens with large cards. What the dashboard says of itself goes first: see [the rich layout](#the-rich-layout). Needs `width` and `height`. |
 | `density`, `font_scale`, `width`, `height` | A small player's display (either alone is enough; the other is 1). Each design is then made for it on the design server (`PlayerFolding`): sizes written as numbers instead of expressions over the player's density and font size, `CoreText` as `TextLayout`, values the device won't push frozen, so a player that can't evaluate those (an ESP32 panel's rccore) draws it. Served under its own sha. `width` and `height` (dp, both or neither) also make each design's canvas the whole screen, for a device that shows one card at a time. With a `width`, a card whose layout depends on its width (a `grid`'s columns, a card's width tiers) is laid out for that width when its design is made, rather than by a size gate the player evaluates as it plays: the same picture, with fewer layout passes on a microcontroller. An ESPHome panel whose player lays out in dp sends `density=1&font_scale=1` and its screen's size in dp. |
 | `profile` | What the small player can play, by a name the design server knows: `kobento-mcu` (the default: AndroidX's operations, without variables in float fields such as paddings and without `TextLayout` colours by id), `androidx`, `widgets-v6`, `widgets-v7`, `wear-widgets`. The design server adapts each design to it with rc-players' `adaptTo`. Anything that isn't such a name is ignored. A resolve request may also give `{"base": …, "without": ["op:CORE_TEXT", "feature:variable-float-fields"]}`. |
 
@@ -577,6 +578,39 @@ An entity's state is sent as it is, so a sensor whose state is private is privat
 the add-on, or leave the option off, to keep it home. One limit: a card row that shows a left-out
 attribute shows it empty.
 
+## The rich layout
+
+Packed as above, a tile is about 50 dp high: a card style shows in its border, its colour and its icon,
+and its dials and meters never do. The `rich` layout gives a screen fewer cards and each more room. A
+panel asks for it with `layout=rich`, and the config says otherwise with `terrazzo_layout: rich` or
+`terrazzo_layout: compact` on the dashboard, a view, a section or a card. The nearest one wins: card,
+section, view, dashboard, then the panel. The key never leaves Home Assistant.
+
+A view with any rich card is packed this way (`_rich_screens`):
+
+- Cards go in columns of at least 260 dp, in order, each in the emptiest column with room. What is left of
+  a column is shared out among its cards, so it is filled to the bottom. A column with nothing in it
+  leaves its width to the others. Headings aren't drawn: a card says its own name.
+- A tile of a `climate` or `humidifier` entity is drawn as its dial, a sensor in percent as a gauge, and
+  a measured one (`state_class: measurement`) as its graph of the last day, unless it has a
+  `state_content`. With no readings it stays a tile. A `thermostat`, `light`, `gauge`, `sensor`,
+  `weather-forecast`, `button` or other `tile` is drawn larger.
+- Every other card (`entities`, `glance`, `history-graph`, `markdown`, pictures, a `grid` or a stack with
+  what is in it), one shown on a condition, a card set to a design and one that is `compact` itself is as
+  tall as it comes.
+- Text is at most 1.15 times its size (`RICH_FONT_SCALE`), whatever `font_scale` says: any larger and a
+  dial has no room beside it.
+
+A card with a size is sent as `{"type": "custom:terrazzo-sized-card", "width": 262, "height": 156,
+"cards": [card]}`, the design server's own type (`SizedCardConverter`): its card picks its layout for that
+size, as in a launcher cell. A server from before it answers 404, and gets the cards as they come.
+
+A screen's id holds all it is made from, so that a tap finds the same screen:
+`v0.f533c2-i1k0t156i2k1c156` is view 0 on 533 dp in 2 columns, with card 1 in column 0 drawn as a
+thermostat (`t`; `u` humidifier, `g` gauge, `s` sensor, `c` as it is, `n` as tall as it comes) 156 dp high.
+
+A dial's − and + act at one touch, as on a dashboard.
+
 ## A person's own designs
 
 A card set to a design of the household's own (`design_id: user:…`) is drawn with it, alone or on a
@@ -595,6 +629,9 @@ screen with others, once Home Assistant is linked to the design server account t
    screen and in parts of it, which the config can't tell.
    The views are then packed again with it, and a design taller than the screen (or larger than
    `picture_max`) is drawn narrower, as pictures are.
+
+A device design of the library (`design_id: pack:…`) keeps its place on a shared screen in the same way.
+Every server has those, so nothing but the id is sent.
 
 A design's own buttons ([entity actions](../design/device-packs.md#entity-actions)) reach the panel as
 its one kind of action, `ha`, and `resolve_tap` runs them by the same table as the apps: one that isn't

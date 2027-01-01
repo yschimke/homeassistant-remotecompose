@@ -11,6 +11,7 @@ import ee.schimke.ha.designs.JvmComposeGraphics
 import ee.schimke.ha.designs.LibraryCaptureProfile
 import ee.schimke.ha.rc.CardDesignTemplates
 import ee.schimke.ha.rc.CommonCaptureHost
+import ee.schimke.ha.rc.cards.SizedCardConverter
 import ee.schimke.ha.rc.cards.defaultRegistry
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -79,7 +80,7 @@ class DesignGenerator(
     }
     // The registry falls back to a placeholder for any type it doesn't know, which would capture a
     // design for whatever a caller names: only types with a converter of their own are captured.
-    if (registry.get(key.cardType) == null) {
+    if (registry.get(key.cardType) == null && key.cardType != SizedCardConverter.TYPE) {
       throw UnsupportedKey("no converter for card type ${key.cardType}")
     }
     if (key.surface != DesignSurface.MobileApp) {

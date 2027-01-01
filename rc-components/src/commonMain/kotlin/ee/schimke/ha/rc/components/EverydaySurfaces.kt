@@ -560,7 +560,7 @@ internal fun markdownMaterial(): MarkdownMaterial {
         surface = RemoteModifier,
         decoration =
           RemoteModifier.drawWithContent {
-            fillRect(theme.divider, 0f.rf, 0f.rf, 4f.rf, height)
+            fillRect(theme.divider, 0f.rf, 0f.rf, dp(1.6f), height)
             drawContent()
           },
         padding = RemoteModifier.padding(start = 14.rdp, top = 4.rdp, bottom = 4.rdp),
@@ -622,66 +622,87 @@ private fun screenPanel(color: RemoteColor): RemoteModifier =
     .background(color)
     .padding(horizontal = 10.rdp, vertical = 8.rdp)
 
+/**
+ * [value] dp in the canvas's pixels, whatever density the document is drawn at. The note's text is
+ * inset in dp, so a mark beside it placed in pixels runs into the text on a low-density screen.
+ */
+private fun dp(value: Float): RemoteFloat = 1.rdp.toPx() * value.rf
+
 /** A vertical index rule at the left edge, a tick every sixteenth of its length. */
 private fun indexRule(color: RemoteColor): RemoteModifier = RemoteModifier.drawWithContent {
   val rule = color.copy(alpha = 0.6f.rf)
   val top = height * 0.18f.rf
   val span = height * 0.64f.rf
-  fillRect(rule, 30f.rf, top, 2.5f.rf, span)
+  fillRect(rule, dp(12f), top, dp(1f), span)
   for (i in 0..16) {
     val y = top + span * (i / 16f).rf
     val major = i % 4 == 0
-    fillRect(rule, (if (major) 14f else 20f).rf, y, (if (major) 16f else 10f).rf, 2f.rf)
+    fillRect(rule, dp(if (major) 5.6f else 8f), y, dp(if (major) 6.4f else 4f), dp(0.8f))
   }
   drawContent()
 }
 
 /** A coloured bar with round ends leading the content. */
 private fun leadingBar(color: RemoteColor): RemoteModifier = RemoteModifier.drawWithContent {
-  fillRound(color, 20f.rf, height * 0.16f.rf, 12f.rf, height * 0.68f.rf, 6f.rf)
+  fillRound(color, dp(8f), height * 0.16f.rf, dp(4.8f), height * 0.68f.rf, dp(2.4f))
   drawContent()
 }
 
 /** Two rails down the left edge. */
 private fun twinRailsEdge(color: RemoteColor): RemoteModifier = RemoteModifier.drawWithContent {
-  fillRect(color, 20f.rf, height * 0.16f.rf, 5f.rf, height * 0.68f.rf)
-  fillRect(color.copy(alpha = 0.5f.rf), 32f.rf, height * 0.16f.rf, 5f.rf, height * 0.68f.rf)
+  fillRect(color, dp(8f), height * 0.16f.rf, dp(2f), height * 0.68f.rf)
+  fillRect(color.copy(alpha = 0.5f.rf), dp(12.8f), height * 0.16f.rf, dp(2f), height * 0.68f.rf)
   drawContent()
 }
 
 /** A glass sheen over the top third, under the text. */
 private fun glassSheen(): RemoteModifier = RemoteModifier.drawWithContent {
   fillRect(Color.White.copy(alpha = 0.07f).rc, 0f.rf, 0f.rf, width, height * 0.32f.rf)
-  fillRound(Color.White.copy(alpha = 0.16f).rc, 24f.rf, 8f.rf, width - 48f.rf, 3f.rf, 1.5f.rf)
+  fillRound(
+    Color.White.copy(alpha = 0.16f).rc,
+    dp(9.6f),
+    dp(3.2f),
+    width - dp(19.2f),
+    dp(1.2f),
+    dp(0.6f),
+  )
   drawContent()
 }
 
-/** A dashed seam 12 px in from every edge: dashes spaced by fractions so any size closes. */
+/** A dashed seam 5 dp in from every edge: dashes spaced by fractions so any size closes. */
 private fun stitchedSeam(color: RemoteColor): RemoteModifier = RemoteModifier.drawWithContent {
   drawContent()
   val seam = color.copy(alpha = 0.55f.rf)
-  val inset = 12f.rf
+  val inset = dp(4.8f)
+  val thread = dp(1f)
   val w = width - inset * 2f.rf
   val h = height - inset * 2f.rf
   val across = 36
   val down = 12
   for (i in 0 until across) {
     val x = inset + w * (i.toFloat() / across).rf
-    fillRect(seam, x, inset, w / (across * 2f).rf, 2.5f.rf)
-    fillRect(seam, x, height - inset - 2.5f.rf, w / (across * 2f).rf, 2.5f.rf)
+    fillRect(seam, x, inset, w / (across * 2f).rf, thread)
+    fillRect(seam, x, height - inset - thread, w / (across * 2f).rf, thread)
   }
   for (i in 0 until down) {
     val y = inset + h * (i.toFloat() / down).rf
-    fillRect(seam, inset, y, 2.5f.rf, h / (down * 2f).rf)
-    fillRect(seam, width - inset - 2.5f.rf, y, 2.5f.rf, h / (down * 2f).rf)
+    fillRect(seam, inset, y, thread, h / (down * 2f).rf)
+    fillRect(seam, width - inset - thread, y, thread, h / (down * 2f).rf)
   }
 }
 
-/** Two ruled frames, the inner one 10 px inside the outer. */
+/** Two ruled frames, the inner one 4 dp inside the outer. */
 private fun doubleFrame(color: RemoteColor): RemoteModifier = RemoteModifier.drawWithContent {
   drawContent()
-  outlineRect(color, 8f.rf, 8f.rf, width - 16f.rf, height - 16f.rf, 2.5f.rf)
-  outlineRect(color.copy(alpha = 0.6f.rf), 18f.rf, 18f.rf, width - 36f.rf, height - 36f.rf, 1.5f.rf)
+  outlineRect(color, dp(3.2f), dp(3.2f), width - dp(6.4f), height - dp(6.4f), dp(1f))
+  outlineRect(
+    color.copy(alpha = 0.6f.rf),
+    dp(7.2f),
+    dp(7.2f),
+    width - dp(14.4f),
+    height - dp(14.4f),
+    dp(0.6f),
+  )
 }
 
 /** The note's title in its family's treatment. */

@@ -149,9 +149,9 @@ one that a panel has until another is picked on it.
 The others draw too, each with something against it:
 
 - `rugged` and `console` take 1.5 s for a whole screen, up to 2.7 s.
-- `aeon`, `arctic`, `bubble`, `catppuccin`, `cupertino`, `lcars`, `minimalist`, `mushroom`, `noctis`
-  and `obsidian` make a gauge as tall as the screen, so the cards below it aren't seen.
-  `obsidian` also cuts off its value.
+- `aeon`, `arctic`, `bubble`, `catppuccin`, `cupertino`, `lcars`, `minimalist`, `mushroom` and `noctis`
+  draw a gauge as a small dial or a bar beside its value, with the range in small print.
+- `obsidian` cuts off a gauge's value.
 - `aurora` and `expressive` cut off the names of tiles.
 - `cockpit` and `trinitron` draw a thermostat's scale through its text.
 - `engineered` and `nixie` have nothing wrong. They have smaller names on tiles or fainter ones.

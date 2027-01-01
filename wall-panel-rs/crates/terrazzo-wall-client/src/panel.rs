@@ -177,6 +177,7 @@ impl WallClient {
             height: self.config.height,
             scale: self.config.scale(),
             font_scale: self.config.font_scale(),
+            layout: self.config.layout(),
             style: &shown.style,
             dark: shown.is_dark,
             keeps_bar: shown.keeps_bar,
@@ -279,8 +280,9 @@ impl WallClient {
         };
         let is_another_start = set_up.start != self.config.set_up.start;
         is_kept |= set_up != self.config.set_up;
+        let layout = self.config.layout().to_owned();
         self.config.set_up = set_up;
-        is_other |= self.scales() != scales;
+        is_other |= self.scales() != scales || self.config.layout() != layout;
         if is_kept {
             self.events.push_back(Event::Configured);
         }

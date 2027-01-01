@@ -50,7 +50,7 @@ pub struct SetUp {
     pub font_scale: Option<f32>,
     /// The dashboard to start on, in place of [`Config::dashboard`](crate::Config::dashboard).
     pub start: Option<String>,
-    /// How its cards fill the screen: `compact`, or `rich`.
+    /// In place of [`Config::layout`](crate::Config::layout).
     pub layout: Option<String>,
 }
 

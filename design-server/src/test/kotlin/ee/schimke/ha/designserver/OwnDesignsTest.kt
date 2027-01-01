@@ -63,6 +63,25 @@ val OwnDesignsTest by
       assertContains(drawn.match.blob, drawn.match.sha256)
     }
 
+    test("a device design of the library is drawn where its card is too, with no account's own") {
+      val drawn =
+        assertIs<OwnDesigns.Outcome.Drawn>(
+          resolvePack(stack(light, JsonObject(gate + ("design_id" to JsonPrimitive(PACK))))),
+        )
+      val texts =
+        RcDocumentCodec.decode(drawn.bytes).operations.filterIsInstance<RcTextData>().map {
+          it.text
+        }
+      assertContains(texts, """{"entityId":"cover.s1","action":"close_cover"}""")
+      assertEquals("Gate", drawn.match.bindings["cover.s1.name"]?.content)
+      assertEquals(setOf(PACK), drawn.match.ownHeights?.keys)
+    }
+
+    test("one the library doesn't have leaves the screen to the ordinary designs") {
+      val card = JsonObject(gate + ("design_id" to JsonPrimitive("pack:other")))
+      assertNull(resolvePack(stack(light, card)))
+    }
+
     test("its values are those of its card's own slot") {
       val drawn = drawn(stack(light, gate))
       val names = names(drawn)
@@ -269,6 +288,7 @@ val OwnDesignsTest by
   }
 
 private const val DESIGN = "user:gate"
+private const val PACK = "pack:gate"
 private const val SHORT = "Bins out"
 private val LONG = "Put the bins out before the lorry comes. ".repeat(12).trim()
 private const val SUN = "HA:sun.sun.elevation"
@@ -361,6 +381,18 @@ private suspend fun resolve(request: ResolveRequest): OwnDesigns.Outcome? =
     keepsSent = false,
   )
 
+/** [card] on a server whose library has [design] as a device design, asked by nobody's account. */
+private suspend fun resolvePack(card: JsonObject): OwnDesigns.Outcome? {
+  val made = design()
+  val pack = BuiltDesign(made.entry.key, 1, made.data!!, designId = PACK)
+  return OwnDesigns.resolve(
+    DesignGenerator(LibraryHolder(libraryDir(pack))),
+    request(card).copy(ownDesigns = emptyList()),
+    stored = { null },
+    keepsSent = false,
+  )
+}
+
 private suspend fun drawn(card: JsonObject): OwnDesigns.Outcome.Drawn =
   assertIs<OwnDesigns.Outcome.Drawn>(resolve(request(card)))
 
@@ -449,7 +481,7 @@ private suspend fun design(level: Float = 45f): OwnDesigns.Offered {
 }
 
 /** A library with one design, of none of these cards. */
-private fun libraryDir(): File {
+private fun libraryDir(vararg packs: BuiltDesign): File {
   val dir = Files.createTempDirectory("designs").toFile()
   val key =
     DesignKey(
@@ -461,7 +493,11 @@ private fun libraryDir(): File {
     )
   val bytes = object {}.javaClass.getResource("/tile-light.rc")!!.readBytes()
   val output =
-    DesignPublisher.publish(listOf(BuiltDesign(key, 1, bytes)), serial = 1, nowEpochMs = 1_000)
+    DesignPublisher.publish(
+      listOf(BuiltDesign(key, 1, bytes), *packs),
+      serial = 1,
+      nowEpochMs = 1_000,
+    )
   for ((path, file) in output.files) File(dir, path)
     .also { it.parentFile.mkdirs() }
     .writeBytes(file)

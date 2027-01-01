@@ -141,16 +141,20 @@ def wrapper_meta(card):
 
 def strip_wrapper_meta(card, own=()):
     """[card] without Remote Compose wrapper keys, for `/api/cards/resolve` card bodies. The cards in
-    it keep a `design_id` that is one of [own], the account's designs the server is told of."""
+    it keep a `design_id` that is one of [own], the account's designs the server is told of, or a
+    device design."""
     def inner(child):
         out = strip_wrapper_meta(child, own)
-        if isinstance(child, dict) and own_design(child) in own:
-            out["design_id"] = own_design(child)
+        design = placed_design(child)
+        if design and (design in own or design.startswith(PACK_PREFIX)):
+            out["design_id"] = design
         return out
 
     if not isinstance(card, dict):
         return card
     out = {k: v for k, v in card.items() if k not in WRAPPER_META_KEYS}
+    if card.get("type") == SIZED_CARD:
+        out["height"] = card["height"]  # Its place on the screen, not a wrapper's.
     if isinstance(out.get("cards"), list):
         out["cards"] = [inner(c) for c in out["cards"]]
     if isinstance(out.get("card"), dict):
@@ -161,6 +165,9 @@ def strip_wrapper_meta(card, own=()):
 # A design of the household's own account (design_account.py), which only a request that says what
 # the account has gets drawn.
 OWN_PREFIX = "user:"
+# A device design of the library's, which every design server has: one on a screen of several cards is
+# put in its place as an own one is.
+PACK_PREFIX = "pack:"
 # How such a card's design is drawn: (its heights ([own_shape]), the tallest it may be, the most of
 # the screen it may take in dp², or None). Set by [with_own_shapes] and never sent.
 OWN_SHAPE = "_own_shape"
@@ -168,18 +175,33 @@ OWN_SHAPE = "_own_shape"
 
 def own_design(card):
     """The own design [card] is set to, or None."""
+    return _design_named(card, OWN_PREFIX)
+
+
+def _design_named(card, prefixes):
     design = _text(card.get("design_id")) if isinstance(card, dict) else None
-    return design.strip() if design and design.strip().startswith(OWN_PREFIX) else None
+    return design.strip() if design and design.strip().startswith(prefixes) else None
+
+
+def placed_design(card):
+    """The finished design [card] is set to, which is drawn as it was published: an own one, or a
+    device design. Or None."""
+    return _design_named(card, (OWN_PREFIX, PACK_PREFIX))
 
 
 def own_designs(card):
     """The own designs [card] and the cards in it are set to, or those of a view's or its sections'."""
+    return {design for design in placed_designs(card) if design.startswith(OWN_PREFIX)}
+
+
+def placed_designs(card):
+    """As [own_designs], with the device designs."""
     if isinstance(card, list):
-        return set().union(*map(own_designs, card))
+        return set().union(*map(placed_designs, card))
     if not isinstance(card, dict):
         return set()
-    design = own_design(card)
-    return own_designs([card.get(key) for key in ("card", "cards", "sections")]) | ({design} if design else set())
+    design = placed_design(card)
+    return placed_designs([card.get(key) for key in ("card", "cards", "sections")]) | ({design} if design else set())
 
 
 def own_shape(heights):
@@ -219,7 +241,7 @@ def with_own_shapes(value, shapes, height, max_area=None):
     if not isinstance(value, dict):
         return value
     out = {key: with_own_shapes(item, shapes, height, max_area) for key, item in value.items()}
-    if (points := shapes.get(own_design(value))) and height:
+    if (points := shapes.get(placed_design(value))) and height:
         shape = (points, height, max_area)
         # On the card itself, which [unwrap] keeps.
         if value.get("type") == WRAPPER_CARD and isinstance(out.get("card"), dict):
@@ -520,6 +542,11 @@ GRAPH_HOURS = 24
 GRAPH_READINGS = 48
 
 
+def _is_hours(value):
+    """Whether [value] is a graph's `hours_to_show`."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < 24 * 366
+
+
 def history_windows(card):
     """What the graphs in [card] draw: entity → hours back from now. An entity in two graphs of one
     screen gets the longer."""
@@ -530,8 +557,11 @@ def history_windows(card):
         return out
     elif card.get("type") == "history-graph":
         hours = card.get("hours_to_show")
-        is_number = isinstance(hours, (int, float)) and not isinstance(hours, bool) and 0 < hours < 24 * 366
-        found = [dict.fromkeys(entity_ids(card), hours if is_number else GRAPH_HOURS)]
+        found = [dict.fromkeys(entity_ids(card), hours if _is_hours(hours) else GRAPH_HOURS)]
+    elif card.get("type") == SIZED_CARD and card["cards"][0].get("type") == "sensor":
+        # A sensor's graph has room only in a place of its own ([_as_drawn]).
+        chart = card["cards"][0]
+        found = [dict.fromkeys(entity_ids(chart), chart.get("hours_to_show", GRAPH_HOURS))]
     else:
         found = [history_windows(item) for item in card.values() if isinstance(item, (dict, list))]
     for windows in found:
@@ -1243,6 +1273,8 @@ def drawn_height(card, width=None, font_scale=1):
         return own[1]
     larger = max(0, font_scale - 1)
     kind = card.get("type")
+    if kind == SIZED_CARD:
+        return card["height"]
     if kind == CONDITIONAL_CARD and isinstance(card.get("card"), dict):
         return drawn_height(unwrap(card["card"]), width, font_scale)
     title = CARD_TITLE + TITLE_GROWTH * larger if _text(card.get("title")) else 0
@@ -1673,7 +1705,8 @@ def _list_part(config, picked, columns, rows, part, below=()):
     return {"type": "vertical-stack", "cards": [*above, row, *under]}
 
 
-def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None, config=None, font_scale=1, texts=None):
+def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None, config=None, font_scale=1, texts=None,
+            rich=frozenset(), facts=None):
     """[layout_json] with each view's `screens`: its cards packed, in order, into screens of
     [height] dp that overlap ([_windows]): each step down is about SCROLL_STEP of a screen, to the
     nearest row of cards. A shelf taller than the screen has one to itself; a heading never ends
@@ -1689,9 +1722,16 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
     cards set [apart] don't change the columns of the others. [config], the dashboard's, is what the cards'
     heights come from, and [font_scale] makes them taller: without it, they are the grid's. [texts]
     has the cards with a template by id, their texts rendered: a template's own length says nothing
-    of its text's."""
+    of its text's.
+
+    A view with a card in [rich] (ids) has its screens filled instead ([_rich_screens]), with what is known
+    of its entities ([facts], [entity_facts] by entity id)."""
     rows = screen_rows(height)
     for view in layout_json["views"]:
+        if width and config is not None and STACK_SCREENS and rich.intersection(view_card_ids({"views": [view]})):
+            _rich_screens(view, int(height), int(width), apart, skip, config, min(font_scale, RICH_FONT_SCALE),
+                          texts or {}, rich, facts or {})
+            continue
         columns = section_columns(view, width)
         if (columns > 1 or (width and config is not None)) and STACK_SCREENS:
             _place_heights(view, columns, width, config, font_scale, texts or {})
@@ -1961,12 +2001,18 @@ def _column_id(view, columns, page, lowered=()):
 
 def screen_range(cid):
     """(view, first, last) of screen id [cid], or None."""
+    if rich := RICH_ID.match(cid or ""):
+        at = [int(index) for index, *_ in _RICH_CELL.findall(rich.group(4))]
+        return int(rich.group(1)), min(at), max(at)
     match = SCREEN_ID.match(cid or "")
     return tuple(int(g) for g in match.groups()[:3]) if match else None
 
 
 def screen_left_out(cid):
     """The indexes screen id [cid] leaves out of its run."""
+    if rich := RICH_ID.match(cid or ""):
+        at = {int(index) for index, *_ in _RICH_CELL.findall(rich.group(4))}
+        return set(range(min(at), max(at) + 1)) - at
     match = SCREEN_ID.match(cid or "")
     return {int(i) for i in match.group(4).split("x")[1:]} if match else set()
 
@@ -2007,6 +2053,8 @@ def screen_card(config, cid):
     """The vertical stack screen [cid] (`v<view>.p<first>-<last>`, less any `x<index>`, then any
     `c<columns>` and places) draws, or None when [cid] isn't a screen id. Raises WallError(404) for
     one that names no cards. Columns side by side are a horizontal stack of each one's cards."""
+    if rich := RICH_ID.match(cid or ""):
+        return _rich_card(config, cid, rich)
     match = SCREEN_ID.match(cid or "")
     if not match:
         return None
@@ -2064,6 +2112,274 @@ def screen_card(config, cid):
                 cells[k] = {"type": "vertical-stack", "cards": [dict(HEADING_SPACER), *below]}
         rows.append({"type": "horizontal-stack", "cards": cells})
     return rows[0] if len(rows) == 1 and rows[0]["type"] == "vertical-stack" else {"type": "vertical-stack", "cards": rows}
+
+
+# ---------------------------------------------------------------------------------------------
+# The rich layout: a screen filled with fewer, larger cards, each drawn for the place it has as it
+# is in a launcher widget of that size, so that a card style's dials, meters and graphs show. A
+# panel asks for it (`layout=rich`), and a dashboard, view, section or card says otherwise
+# (`terrazzo_layout:`), the nearest one first.
+# ---------------------------------------------------------------------------------------------
+
+LAYOUT_KEY = "terrazzo_layout"
+COMPACT, RICH = "compact", "rich"
+# A card with the size it is drawn at, in dp, and the one card in it: the design server's own type
+# (SizedCardConverter).
+SIZED_CARD = "custom:terrazzo-sized-card"
+# The narrowest column: a dial with its buttons beside it is this wide.
+RICH_COLUMN = 260
+# Text any larger leaves no room for a dial or a meter beside it.
+RICH_FONT_SCALE = 1.15
+# The cards that fill their place, and how high each is at least and at most, in dp.
+_RICH_SIZES = {
+    "thermostat": (120, 400),
+    "humidifier": (120, 400),
+    "light": (120, 400),
+    "gauge": (120, 260),
+    "sensor": (120, 260),
+    "weather-forecast": (88, 200),
+    "button": (88, 160),
+    "tile": (68, 160),
+}
+# How much taller than [drawn_height] a card may be in a style that frames its text (LCD): the columns here
+# are filled to the bottom, where the last card would be cut off. A graph or a picture has no such frame.
+RICH_FRAME = 1.4
+_RICH_EXACT = ("history-graph", "picture-entity")
+# What a tile of an entity of this domain is drawn as instead.
+_RICH_DIALS = {"climate": "thermostat", "humidifier": "humidifier"}
+# The type each letter of a cell in a screen's id says: a card as it is, or what it is drawn as.
+_RICH_TYPES = {"c": None, "n": None, "t": "thermostat", "u": "humidifier", "g": "gauge", "s": "sensor"}
+# `v<view>.f<width>c<columns>-`, then for each card its index, `k<column>`, a letter ([_RICH_TYPES]; `n`
+# is as tall as it comes) and how high it is. All that the screen is made from, so that a tap finds the same one.
+RICH_ID = re.compile(r"^v(\d{1,4})\.f(\d{1,5})c(\d{1,2})-((?:i\d{1,4}k\d{1,2}[cntugs]\d{1,4})+)$")
+_RICH_CELL = re.compile(r"i(\d+)k(\d+)([cntugs])(\d+)")
+
+
+def chosen_layout(value):
+    """The layout [value] names, or None."""
+    return value if value in (COMPACT, RICH) else None
+
+
+def _layout_set(config, above):
+    """The layout for what is in [config] (a dashboard, view, section or card), below [above]."""
+    return (chosen_layout(config.get(LAYOUT_KEY)) if isinstance(config, dict) else None) or above
+
+
+def rich_cards(config, panel=None):
+    """The ids of the cards in a dashboard's [config] with the rich layout, on a panel set to [panel]."""
+    out = set()
+
+    def add(cards, above, view, section=None):
+        for i, card in enumerate(cards if isinstance(cards, list) else []):
+            layout, inner = _layout_set(card, above), card
+            while isinstance(inner, dict) and isinstance(inner.get("card"), dict):
+                inner = inner["card"]
+                layout = _layout_set(inner, layout)
+            if layout == RICH and isinstance(card, dict):
+                out.add(card_id(view, i, section))
+
+    above = _layout_set(config, chosen_layout(panel) or COMPACT)
+    for vi, view in enumerate(_views(config)):
+        if not isinstance(view, dict):
+            continue
+        in_view = _layout_set(view, above)
+        add(view.get("cards"), in_view, vi)
+        for si, section in enumerate(view["sections"] if isinstance(view.get("sections"), list) else []):
+            if isinstance(section, dict):
+                add(section.get("cards"), _layout_set(section, in_view), vi, si)
+    return out
+
+
+def rich_look(look):
+    """[look] with the text a screen of the rich layout has."""
+    player = look[3]
+    if player is None or player[1] <= RICH_FONT_SCALE:
+        return look
+    return (*look[:3], (player[0], RICH_FONT_SCALE, *player[2:]), *look[4:])
+
+
+def is_rich(cid):
+    """Whether [cid] is a screen of the rich layout."""
+    return RICH_ID.match(cid or "") is not None
+
+
+def entity_facts(attributes, unit=None):
+    """What an entity's [attributes], and its registered [unit], say of how its tile is drawn: `percent`,
+    `measured`, or None where there is nothing to go by yet."""
+    unit = attributes.get("unit_of_measurement") or unit
+    if unit == "%":
+        return "percent"
+    if attributes.get("state_class") == "measurement" and unit:
+        return "measured"
+    return "other" if attributes.get("friendly_name") or unit else None
+
+
+def charted_entities(config, rich):
+    """The entities whose [entity_facts] decide how the [rich] cards of [config] are drawn."""
+    out = set()
+    for cid in rich:
+        card = find_card(config, cid)
+        entity = _text(card.get("entity"))
+        if card.get("type") == "tile" and entity and domain_of(entity) == "sensor":
+            out.add(entity)
+    return out
+
+
+def _rich_letter(card, facts):
+    """How [card] is drawn in the rich layout ([_RICH_TYPES])."""
+    kind = card.get("type")
+    if placed_design(card) or kind not in _RICH_SIZES:
+        return "n"
+    if kind == "tile":
+        entity = _text(card.get("entity")) or ""
+        if dial := _RICH_DIALS.get(domain_of(entity)):
+            return next(letter for letter, drawn in _RICH_TYPES.items() if drawn == dial)
+        # One that says something else than its state keeps saying it.
+        if domain_of(entity) == "sensor" and "state_content" not in card:
+            return {"percent": "g", "measured": "s"}.get(facts.get(entity), "c")
+    return "c"
+
+
+def _as_drawn(card, letter):
+    """[card] as the card that [letter] says: with its entity, name and actions."""
+    kind = _RICH_TYPES[letter]
+    if kind is None:
+        return card
+    out = {k: v for k, v in card.items() if k in ("entity", PLACED_VISIBILITY, "visibility") or k.endswith("_action")}
+    if _text(card.get("name")):
+        out["name"] = card["name"]
+    if kind == "sensor":
+        hours = card.get("hours_to_show")
+        out["hours_to_show"] = hours if _is_hours(hours) else GRAPH_HOURS
+    return {"type": kind, **out}
+
+
+def _rich_screens(view, height, width, apart, skip, config, font_scale, texts, rich, facts):
+    """[view]'s screens in the rich layout: its cards, without its headings, in columns of at least
+    [RICH_COLUMN] dp, each in the emptiest column with room for it. When the next card has no room, a later one of its
+    section may take what is left. Then the cards of a column grow to fill it ([_RICH_SIZES]). One
+    not in [rich], or that isn't made to fill a place, is as tall as it comes. A card in [apart] has a screen of its
+    own, and so has one taller than a column, or each part of a long list ([_long_lists])."""
+    cards = [dict(card, section=si) for si, s in enumerate(view["sections"]) for card in s["cards"]]
+    columns = max(1, (width + ROW_GAP) // (RICH_COLUMN + ROW_GAP))
+    share = (width - ROW_GAP * (columns - 1)) // columns
+    long = _long_lists(view, cards, height, 1 if columns == 1 else 2, config, font_scale)
+    cells = {}
+    for i, card in enumerate(cards):
+        if card["type"] == "heading" or card["id"] in skip:
+            continue
+        found = texts.get(card["id"]) or find_card(config, card["id"])
+        while found.get("type") == CONDITIONAL_CARD and isinstance(found.get("card"), dict):
+            found = unwrap(found["card"])
+        letter = _rich_letter(found, facts) if card["id"] in rich and card["type"] != CONDITIONAL_CARD else "n"
+        least, most = _RICH_SIZES.get(_RICH_TYPES[letter] or found.get("type"), (0, 0))
+        if letter == "n":
+            least = most = drawn_height(found, share, font_scale)
+            if least <= height and not placed_design(found) and found.get("type") not in _RICH_EXACT:
+                least = most = min(height, least * RICH_FRAME)
+        cells[i] = letter, math.ceil(least * (font_scale if letter == "c" else 1)), most
+
+    def screen(page):
+        """The screen of [page]: each column's card indexes."""
+        # A column with nothing in it leaves its width to the others.
+        used = [column for column in page if column]
+        across = len(used)
+        out = []
+        for k, column in enumerate(used):
+            tall = {i: cells[i][1] for i in column}
+            spare = height - sum(tall.values()) - ROW_GAP * (len(column) - 1)
+            growing = [i for i in column if cells[i][0] != "n"]
+            while spare > 0 and growing:
+                each = max(1, spare // len(growing))
+                for i in list(growing):
+                    more = min(each, cells[i][2] - tall[i], spare)
+                    tall[i] += more
+                    spare -= more
+                    if tall[i] >= cells[i][2]:
+                        growing.remove(i)
+            out += [(i, k, cells[i][0], tall[i]) for i in column]
+        # A natural height is only what it is about: it isn't kept, or the id would change with it.
+        parts = "".join(f"i{i}k{k}{letter}{0 if letter == 'n' else tall}" for i, k, letter, tall in out)
+        return {"id": f"v{view['index']}.f{width}c{across}-{parts}", "cards": [cards[i]["id"] for i, *_ in out]}
+
+    screens_, left = [], list(cells)
+    while left:
+        i = left[0]
+        if i in long and cards[i]["id"] not in apart:
+            screens_ += [_list_screen(cards, sid, long[i][0], i) for sid in long[i][1]]
+            left.pop(0)
+            continue
+        if cards[i]["id"] in apart or cells[i][1] > height:
+            screens_.append({"id": f"v{view['index']}.f{width}c1-i{i}k0n0", "cards": [cards[i]["id"]]})
+            left.pop(0)
+            continue
+        page, filled, section = [[] for _ in range(columns)], [0] * columns, None
+        for i in list(left):
+            on_its_own = cards[i]["id"] in apart or i in long or cells[i][1] > height
+            if section is not None and cards[i]["section"] != section:
+                break  # Past a card with no room: only its own section's may go before it.
+            room = [k for k in range(columns) if (filled[k] + ROW_GAP if filled[k] else 0) + cells[i][1] <= height]
+            if on_its_own or not room:
+                section = cards[i]["section"]
+                continue
+            at = min(room, key=lambda k: filled[k])
+            top = filled[at] + ROW_GAP if filled[at] else 0
+            filled[at] = top + cells[i][1]
+            page[at].append(i)
+            left.remove(i)
+        screens_.append(screen(page))
+    view["screens"] = screens_
+
+
+def _rich_card(config, cid, match):
+    """The card that screen [cid] of the rich layout draws (its [RICH_ID] match)."""
+    view, width, columns = (int(match.group(n)) for n in (1, 2, 3))
+    found = [v for v in layout(config, None)["views"] if v["index"] == view]
+    cards = [card for section in found[0]["sections"] for card in section["cards"]] if found else []
+    cells = [(int(i), int(k), letter, int(tall)) for i, k, letter, tall in _RICH_CELL.findall(match.group(4))]
+    if columns < 1 or any(i >= len(cards) or k >= columns or (letter != "n" and not tall) for i, k, letter, tall in cells):
+        raise WallError(404, f"No screen {cid}")
+    share = (width - ROW_GAP * (columns - 1)) // columns
+    stacks = [[] for _ in range(columns)]
+    for i, k, letter, tall in cells:
+        card = find_card(config, cards[i]["id"])
+        if letter != "n":
+            card = {"type": SIZED_CARD, "width": share, "height": tall, "cards": [_as_drawn(card, letter)]}
+        stacks[k].append(card)
+    if len(cells) == 1 and cells[0][2] == "n" and columns == 1:
+        return stacks[0][0]  # A card on its own: no stack to fit in.
+    if not all(stacks):
+        raise WallError(404, f"No screen {cid}")
+    drawn = [{"type": "vertical-stack", "cards": stack} for stack in stacks]
+    return drawn[0] if columns == 1 else {"type": "horizontal-stack", "cards": drawn}
+
+
+def without_bare_graphs(card, history):
+    """[card] with a sensor that has no readings in [history] as its tile: with no graph to draw, a sensor
+    card shows a gauge, over a range that isn't the sensor's."""
+    if not isinstance(card, dict) or not isinstance(card.get("cards"), list):
+        return card
+    if card.get("type") == SIZED_CARD and card["cards"][0].get("type") == "sensor":
+        sensor = card["cards"][0]
+        if len((history or {}).get(sensor.get("entity")) or []) >= 2:
+            return card
+        return {**card, "cards": [{**{k: v for k, v in sensor.items() if k != "hours_to_show"}, "type": "tile"}]}
+    return {**card, "cards": [without_bare_graphs(child, history) for child in card["cards"]]}
+
+
+def without_sizes(card):
+    """[card] with the cards in it that have a size ([SIZED_CARD]) as they come, for a design server that
+    doesn't know of sizes."""
+    if not isinstance(card, dict) or not isinstance(card.get("cards"), list):
+        return card
+    if card.get("type") == SIZED_CARD:
+        return without_sizes(card["cards"][0])
+    return {**card, "cards": [without_sizes(child) for child in card["cards"]]}
+
+
+def has_sizes(card):
+    """Whether a card in [card] has a size ([SIZED_CARD])."""
+    return without_sizes(card) != card
 
 
 # What a small player's design can draw of a card: only what its template carries. A heading's
@@ -2160,8 +2476,8 @@ def low_dials(card, width, height, font_scale=1):
     if not isinstance(card, dict):
         return card
     kind = card.get("type")
-    if own_design(card):
-        return card  # Drawn as it was published.
+    if placed_design(card) or kind == SIZED_CARD:
+        return card  # Drawn as it was published, or for its place.
     if kind in _DIALS:
         return {**card, "controls": "beside"} if height < drawn_height(card, width, font_scale) and width >= WIDE_DIAL else card
     out = dict(card)
@@ -2201,7 +2517,7 @@ def panel_card(card, player=None, max_share=None):
             for pattern, replacement in _INLINE_MARKUP:
                 content = pattern.sub(replacement, content)
             out["content"] = content
-    if own_design(card):
+    if placed_design(card):
         out.update({k: card[k] for k in ("design_id", OWN_SHAPE) if k in card})
     if isinstance(card.get("cards"), list):
         out["cards"] = [panel_card(c) for c in card["cards"]]
@@ -2634,11 +2950,19 @@ def touched_at(body):
     return (*at, _finite(body.get("font_scale")) or 1) if None not in at and at[2] > 0 else None
 
 
+def touched_on(cid, at):
+    """Where a finger is ([touched_at]) on screen [cid], with the text that screen has."""
+    return (*at[:3], min(at[3], RICH_FONT_SCALE)) if at and is_rich(cid) else at
+
+
 def _entity_at(card, x, y, width, font_scale=1):
     """The entity [card] draws at ([x], [y]) in [width], with text [font_scale] times
     its size, as near as [drawn_height] knows."""
     kind = card.get("type")
     larger = max(0, font_scale - 1)
+    if kind == SIZED_CARD:
+        entities = [entity for entity, _ in slot_entries(card) or []]
+        return entities[0] if len(entities) == 1 and y <= card["height"] + ROW_GAP / 2 else None
     title = CARD_TITLE + TITLE_GROWTH * larger if _text(card.get("title")) else 0
     children = card.get("cards")
     children = [unwrap(c) for c in children if isinstance(c, dict)] if isinstance(children, list) else []
@@ -3266,7 +3590,7 @@ def settings_config(dashboards, home, style, dark, preview, entity=SETTINGS_ENTI
         views.append(
             {"title": name, "path": tid, "subview": True, "type": "sections", "max_columns": 1, "sections": [{"cards": [stack]}]}
         )
-    return {"title": "Settings", "views": views}
+    return {"title": "Settings", LAYOUT_KEY: COMPACT, "views": views}
 
 
 def theme_of(card):
@@ -3478,7 +3802,7 @@ def details_config(entity, state, attributes, unit):
     if charted:
         right.append(graph(DETAILS_HOURS))
     view = {"title": name, "path": "details", "type": "sections", "max_columns": 2, BESIDE: True}
-    return {"title": name, "views": [{**view, "sections": [{"cards": left}, {"cards": right}]}]}
+    return {"title": name, LAYOUT_KEY: COMPACT, "views": [{**view, "sections": [{"cards": left}, {"cards": right}]}]}
 
 
 def reading_sources(card):
@@ -3567,4 +3891,4 @@ def without_own_keys(card):
         return [without_own_keys(item) for item in card]
     if not isinstance(card, dict):
         return card
-    return {k: without_own_keys(v) for k, v in card.items() if k not in (READING_OF, CHANGES_OF, OWN_SHAPE)}
+    return {k: without_own_keys(v) for k, v in card.items() if k not in (READING_OF, CHANGES_OF, OWN_SHAPE, LAYOUT_KEY)}

@@ -299,6 +299,16 @@ fn it_takes_another_size_and_its_own_again() {
 }
 
 #[test]
+fn it_fills_its_screens_with_rich_cards_when_told() {
+    let mut home = running();
+    with_own_dashboard(&mut home, &json!({"layout": "rich"}));
+    assert!(home.settle().path.contains("&layout=rich"));
+    // One from a newer integration is no reason to lose what it knows.
+    home.tell(&json!({"cursor": "3.1", "settings": {"layout": "huge"}}));
+    assert!(!home.settle().path.contains("&layout="));
+}
+
+#[test]
 fn it_goes_to_the_views_chosen_for_it_and_back_to_its_own() {
     let mut home = running();
     with_own_dashboard(&mut home, &json!({"start": "terrazzo-panel.esp32s3-0011"}));

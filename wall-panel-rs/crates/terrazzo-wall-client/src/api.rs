@@ -122,6 +122,7 @@ pub(crate) struct Report<'a> {
     pub(crate) height: u32,
     pub(crate) scale: f32,
     pub(crate) font_scale: f32,
+    pub(crate) layout: &'a str,
     pub(crate) style: &'a str,
     pub(crate) dark: bool,
     pub(crate) keeps_bar: bool,

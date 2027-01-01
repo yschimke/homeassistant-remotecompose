@@ -55,6 +55,12 @@ const DETAILS: &str = "terrazzo-details.";
 const BACK: &str = "back";
 /// How high the panel's bar is, in dp: what [`Config::keeps_bar`] takes off a design's height.
 pub const BAR_DP: u32 = 48;
+
+/// A [layout](Config::layout): as many cards as fit, each as tall as it needs.
+pub const COMPACT: &str = "compact";
+
+/// A [layout](Config::layout): screens filled with large cards.
+pub const RICH: &str = "rich";
 /// How many places the way back has. The oldest goes first.
 const WAY_BACK: usize = 8;
 
@@ -84,6 +90,10 @@ pub struct Config {
     /// text at twice its size. The design server lays designs out for it. One that is no number above
     /// 0 counts as 1. Read it with [`font_scale`](Self::font_scale).
     pub font_scale: f32,
+    /// How cards are laid out on a screen: [`COMPACT`], or [`RICH`], which fills screens with large cards
+    /// (a thermostat's dial with its buttons, a sensor's graph). A dashboard, view, section or card that
+    /// chooses its own (`terrazzo_layout`) keeps it. Read it with [`layout`](Self::layout).
+    pub layout: String,
     /// The panel's bar stays below the cards, so that designs are [`BAR_DP`] lower than the screen.
     pub keeps_bar: bool,
     /// What the player can play, by the design server's name for it.
@@ -110,6 +120,7 @@ impl Default for Config {
             height: 480,
             scale: 1.0,
             font_scale: 1.0,
+            layout: COMPACT.into(),
             keeps_bar: false,
             profile: "androidx".into(),
             design_bytes: 1024 * 1024,
@@ -128,6 +139,12 @@ impl Config {
     /// How much larger text is than a design's own.
     pub fn font_scale(&self) -> f32 {
         factor(self.set_up.font_scale.unwrap_or(self.font_scale))
+    }
+
+    /// How cards are laid out on a screen. One that this build doesn't know counts as not set.
+    pub fn layout(&self) -> &str {
+        let set = self.set_up.layout.as_deref();
+        set.filter(|layout| [COMPACT, RICH].contains(layout)).unwrap_or(&self.layout)
     }
 
     /// The dashboard to start on, or `default`.
@@ -1012,6 +1029,10 @@ impl WallClient {
             height,
             encode(&c.profile)
         ));
+        // Left out as what every integration does without it, so that saved screens stay good.
+        if c.layout() != COMPACT {
+            path.push_str(&format!("&layout={}", encode(c.layout())));
+        }
         path
     }
 
