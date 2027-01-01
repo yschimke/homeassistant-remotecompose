@@ -36,11 +36,14 @@ bench-at-start = ["bench", "dep:terrazzo-wall-cases"]
 code-in-psram = []
 # Draws nothing before it is needed: not the pages beside this one, nor the second frame.
 draw-on-demand = []
+# Logs what annoys on the screen, such as rows that jump or flicker. Each new picture then takes longer.
+glitches = ["dep:terrazzo-wall-glitches"]
 
 [dependencies]
 terrazzo-wall-cases = { path = "../../crates/terrazzo-wall-cases", optional = true }
 terrazzo-wall-client = { path = "../../crates/terrazzo-wall-client" }
 terrazzo-wall-frames = { path = "../../crates/terrazzo-wall-frames" }
+terrazzo-wall-glitches = { path = "../../crates/terrazzo-wall-glitches", optional = true }
 terrazzo-wall-home = { path = "../../crates/terrazzo-wall-home" }
 terrazzo-wall-memory = { path = "../../crates/terrazzo-wall-memory" }
 terrazzo-wall-panel = { path = "../../crates/terrazzo-wall-panel", default-features = false }

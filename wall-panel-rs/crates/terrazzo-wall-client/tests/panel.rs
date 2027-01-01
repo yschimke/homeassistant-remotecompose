@@ -171,6 +171,25 @@ fn hidden_and_failed_screens_are_paged_past() {
 }
 
 #[test]
+fn only_somebody_who_turns_to_a_screen_makes_it_a_turn() {
+    let mut client = loaded(config());
+    let (place, turn) = (client.place_number(), client.turn_number());
+    client.page(true);
+    assert_eq!(client.screen(), Some("b"));
+    assert_eq!(client.place_number(), place);
+    assert_ne!(client.turn_number(), turn);
+    let turn = client.turn_number();
+    client.page(false);
+    assert_ne!(client.turn_number(), turn);
+
+    let turn = client.turn_number();
+    let hides = r#"{"cursor": "1-2", "etag": "e1", "cards": {"a": {"hidden": true}}}"#;
+    answer(&mut client, API, 200, hides);
+    assert_eq!(client.screen(), Some("b"));
+    assert_eq!(client.turn_number(), turn);
+}
+
+#[test]
 fn paging_goes_on_to_the_next_view_and_back_to_the_end_of_this_one() {
     let mut client = loaded(config());
     client.page(true);

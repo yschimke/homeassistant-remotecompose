@@ -471,10 +471,10 @@ index 0000000..3dac5b7
 +DEFINE_TYPES(ch422g_types)
 diff --git a/hw/display/esp32s3_lcd.c b/hw/display/esp32s3_lcd.c
 new file mode 100644
-index 0000000..f255a52
+index 0000000..110dc1e
 --- /dev/null
 +++ b/hw/display/esp32s3_lcd.c
-@@ -0,0 +1,362 @@
+@@ -0,0 +1,422 @@
 +/*
 + * The LCD half of the ESP32-S3's LCD_CAM, with a panel on its RGB interface
 + *
@@ -484,6 +484,7 @@ index 0000000..f255a52
 + * This work is licensed under the terms of the GNU GPL, version 2 or later.
 + */
 +#include "qemu/osdep.h"
++#include "qemu/error-report.h"
 +#include "qemu/log.h"
 +#include "qemu/module.h"
 +#include "qemu/timer.h"
@@ -527,6 +528,9 @@ index 0000000..f255a52
 +
 +#define INT_LCD_VSYNC (1u << 0)
 +#define INT_LCD_TRANS_DONE (1u << 1)
++
++/* Pictures of more than that say nothing new. */
++#define GLITCHES_SAVED 20
 +
 +/* The window onto the external memories, through the data cache's unit. */
 +#define EXTMEM_START 0x3c000000u
@@ -611,6 +615,60 @@ index 0000000..f255a52
 +    }
 +}
 +
++/* One of the first glitches' pictures, to look at. */
++static void lcd_save(ESP32S3LcdState *s, const char *folder, const char *when, const uint16_t *glass)
++{
++    g_autofree char *path = g_strdup_printf("%s/glass-%u-%s.rgb565", folder, s->glitches, when);
++
++    if (!g_file_set_contents(path, (const char *)glass, s->width * s->height * 2, NULL)) {
++        warn_report_once("esp32s3.lcd: %s can't be written", path);
++    }
++}
++
++/*
++ * With ESP32_GLASS=FOLDER, writes what was wrong with the last refresh as a line of glass.txt there, and
++ * the glass before and during it for the first few.
++ */
++static void lcd_look(ESP32S3LcdState *s)
++{
++    const char *folder = getenv("ESP32_GLASS");
++    g_autofree char *path = NULL;
++    GlassGlitch glitch;
++    bool is_first = false;
++    FILE *to;
++
++    if (!folder) {
++        return;
++    }
++    if (!s->watch) {
++        s->watch = glass_watch_new(s->width, s->height);
++        is_first = true;
++    }
++    if (!glass_watch_refresh(s->watch, s->glass, &glitch) && !is_first) {
++        return;
++    }
++    path = g_strdup_printf("%s/glass.txt", folder);
++    to = fopen(path, "a");
++    if (!to) {
++        warn_report_once("esp32s3.lcd: %s can't be written", path);
++        return;
++    }
++    if (is_first) {
++        /* An empty file says that somebody looks. */
++        fclose(to);
++        return;
++    }
++    s->glitches++;
++    /* The glass had it until now. */
++    fprintf(to, "%.1f %u %u %u %d\n", qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / 1e6, glitch.first,
++            glitch.last, glitch.rows, glitch.down);
++    fclose(to);
++    if (s->glitches <= GLITCHES_SAVED) {
++        lcd_save(s, folder, "before", glitch.before);
++        lcd_save(s, folder, "during", glitch.during);
++    }
++}
++
 +/* The start of a line, blank ones included. */
 +static void lcd_line(void *opaque)
 +{
@@ -620,6 +678,7 @@ index 0000000..f255a52
 +    if (s->line > FIELD_OF(s, LCD_CTRL, VT_HEIGHT)) {
 +        s->line = 0;
 +        s->frames++;
++        lcd_look(s);
 +        if (!FIELD_OF(s, LCD_MISC, NEXT_FRAME_EN)) {
 +            s->regs[R_LCD_USER] &= ~R_LCD_USER_START_MASK;
 +            lcd_stop(s);
@@ -654,6 +713,7 @@ index 0000000..f255a52
 +        s->width = width;
 +        s->height = height;
 +        g_free(s->glass);
++        g_clear_pointer(&s->watch, glass_watch_free);
 +        s->glass = g_new0(uint16_t, width * height);
 +        s->redraw = true;
 +    }
@@ -837,8 +897,159 @@ index 0000000..f255a52
 +    },
 +};
 +DEFINE_TYPES(esp32s3_lcd_types)
+diff --git a/hw/display/glass_watch.c b/hw/display/glass_watch.c
+new file mode 100644
+index 0000000..6eb7c92
+--- /dev/null
++++ b/hw/display/glass_watch.c
+@@ -0,0 +1,145 @@
++/*
++ * Finds pictures that were on the glass for one refresh only, and should never have been
++ *
++ * The program can't change its picture that fast. So what differs from the refresh before and from the
++ * one after comes from how the picture gets to the glass: rows that the DMA sent at the wrong time, or
++ * that were written over on their way.
++ *
++ * This work is licensed under the terms of the GNU GPL, version 2 or later.
++ */
++#include "qemu/osdep.h"
++#include "hw/display/glass_watch.h"
++
++/* Fewer rows than that hardly show, and could be found elsewhere by chance. */
++#define LEAST_ROWS 4
++
++/* What a refresh left on the glass, and a hash of each row. */
++typedef struct Refresh {
++    uint16_t *glass;
++    uint64_t *hash;
++} Refresh;
++
++struct GlassWatch {
++    uint32_t width, height;
++    /* The oldest first. */
++    Refresh last[3];
++    bool *wrong;
++    uint32_t seen;
++};
++
++GlassWatch *glass_watch_new(uint32_t width, uint32_t height)
++{
++    GlassWatch *w = g_new0(GlassWatch, 1);
++
++    w->width = width;
++    w->height = height;
++    for (int i = 0; i < ARRAY_SIZE(w->last); i++) {
++        w->last[i].glass = g_new0(uint16_t, (size_t)width * height);
++        w->last[i].hash = g_new0(uint64_t, height);
++    }
++    w->wrong = g_new0(bool, height);
++    return w;
++}
++
++void glass_watch_free(GlassWatch *w)
++{
++    if (w) {
++        for (int i = 0; i < ARRAY_SIZE(w->last); i++) {
++            g_free(w->last[i].glass);
++            g_free(w->last[i].hash);
++        }
++        g_free(w->wrong);
++        g_free(w);
++    }
++}
++
++static uint64_t hash_row(const uint16_t *pixels, uint32_t width)
++{
++    uint64_t hash = 0;
++
++    for (uint32_t x = 0; x < width; x++) {
++        hash = (hash ^ pixels[x]) * 0x9e3779b97f4a7c15ull;
++        hash ^= hash >> 32;
++    }
++    return hash;
++}
++
++/*
++ * By how many rows most of the wrong ones are below where `from` has them, or 0. Counts those. Only a row that differs
++ * from the one above it counts: the others are background, or a card's sides, and fit anywhere.
++ */
++static int find_shift(const GlassWatch *w, const uint64_t *from, uint32_t *found)
++{
++    const uint64_t *is = w->last[1].hash;
++    int height = w->height, best = 0;
++    uint32_t most = LEAST_ROWS - 1;
++
++    for (int down = 1 - height; down < height; down++) {
++        uint32_t count = 0;
++
++        if (!down) {
++            continue;
++        }
++        for (int y = MAX(1, down + 1); y < MIN(height, height + down); y++) {
++            count += w->wrong[y] && is[y] == from[y - down] && is[y] != is[y - 1] &&
++                     from[y - down] != from[y - down - 1];
++        }
++        if (count > most || (count == most && best && abs(down) < abs(best))) {
++            most = count;
++            best = down;
++        }
++    }
++    *found = best ? most : 0;
++    return best;
++}
++
++bool glass_watch_refresh(GlassWatch *w, const uint16_t *glass, GlassGlitch *glitch)
++{
++    size_t size = (size_t)w->width * w->height * sizeof(uint16_t);
++    Refresh oldest = w->last[0];
++    const uint64_t *before, *during, *now;
++    uint32_t rows = 0, back = 0, fit, fit_before;
++
++    w->last[0] = w->last[1];
++    w->last[1] = w->last[2];
++    w->last[2] = oldest;
++    w->seen = MIN(w->seen + 1, ARRAY_SIZE(w->last));
++
++    before = w->last[0].hash;
++    during = w->last[1].hash;
++    now = w->last[2].hash;
++    memcpy(w->last[2].glass, glass, size);
++    if (w->seen > 1 && !memcmp(glass, w->last[1].glass, size)) {
++        memcpy(w->last[2].hash, during, w->height * sizeof(*during));
++        return false;
++    }
++    for (uint32_t y = 0; y < w->height; y++) {
++        w->last[2].hash[y] = hash_row(glass + (size_t)y * w->width, w->width);
++    }
++    if (w->seen < ARRAY_SIZE(w->last)) {
++        return false;
++    }
++
++    *glitch = (GlassGlitch){ .before = w->last[0].glass, .during = w->last[1].glass };
++    for (uint32_t y = 0; y < w->height; y++) {
++        w->wrong[y] = during[y] != before[y] && during[y] != now[y];
++        if (w->wrong[y]) {
++            glitch->first = rows ? glitch->first : y;
++            glitch->last = y;
++            rows++;
++            back += before[y] == now[y];
++        }
++    }
++    glitch->rows = rows;
++    if (rows < LEAST_ROWS) {
++        return false;
++    }
++    if (back * 2 >= rows) {
++        glitch->down = find_shift(w, before, &fit);
++        return true;
++    }
++    /* The next picture, out of place, unless the whole of it is on the move. */
++    glitch->down = find_shift(w, now, &fit);
++    find_shift(w, before, &fit_before);
++    return fit > fit_before;
++}
 diff --git a/hw/display/meson.build b/hw/display/meson.build
-index 36a9ace..9d72f64 100644
+index 36a9ace..431e27f 100644
 --- a/hw/display/meson.build
 +++ b/hw/display/meson.build
 @@ -144,3 +144,5 @@ endif
@@ -846,7 +1057,7 @@ index 36a9ace..9d72f64 100644
  
  modules += { 'hw-display': hw_display_modules }
 +system_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('ch422g.c'))
-+specific_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('esp32s3_lcd.c'))
++specific_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('esp32s3_lcd.c', 'glass_watch.c'))
 diff --git a/hw/dma/esp_gdma.c b/hw/dma/esp_gdma.c
 index 29d16ab..a88b2cf 100644
 --- a/hw/dma/esp_gdma.c
@@ -2219,10 +2430,10 @@ index c3ca0ba..c69ecbf 100644
  
 diff --git a/include/hw/display/esp32s3_lcd.h b/include/hw/display/esp32s3_lcd.h
 new file mode 100644
-index 0000000..62e74bf
+index 0000000..4403a5a
 --- /dev/null
 +++ b/include/hw/display/esp32s3_lcd.h
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,52 @@
 +/*
 + * The LCD half of the ESP32-S3's LCD_CAM, with a panel on its RGB interface
 + *
@@ -2231,6 +2442,7 @@ index 0000000..62e74bf
 +#ifndef HW_DISPLAY_ESP32S3_LCD_H
 +#define HW_DISPLAY_ESP32S3_LCD_H
 +
++#include "hw/display/glass_watch.h"
 +#include "hw/dma/esp_gdma.h"
 +#include "hw/sysbus.h"
 +#include "ui/console.h"
@@ -2267,7 +2479,45 @@ index 0000000..62e74bf
 +    /* How often the DMA had nothing to send. */
 +    uint64_t underruns;
 +    uint64_t frames;
++
++    /* With ESP32_GLASS: looks at each refresh for what shouldn't have been there. */
++    GlassWatch *watch;
++    uint32_t glitches;
 +};
++
++#endif
+diff --git a/include/hw/display/glass_watch.h b/include/hw/display/glass_watch.h
+new file mode 100644
+index 0000000..db09186
+--- /dev/null
++++ b/include/hw/display/glass_watch.h
+@@ -0,0 +1,28 @@
++/*
++ * Finds pictures that were on the glass for one refresh only, and should never have been
++ *
++ * This work is licensed under the terms of the GNU GPL, version 2 or later.
++ */
++#ifndef HW_DISPLAY_GLASS_WATCH_H
++#define HW_DISPLAY_GLASS_WATCH_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++typedef struct GlassWatch GlassWatch;
++
++/* What was wrong, and the glass before and during it. */
++typedef struct GlassGlitch {
++    /* The rows that were wrong, and how many of those between them. */
++    uint32_t first, last, rows;
++    /* By how many rows they were too low, or too high if less than 0. 0: they were something else. */
++    int down;
++    const uint16_t *before, *during;
++} GlassGlitch;
++
++/* Takes what the glass shows at the end of each refresh. The glitch is of the refresh before. */
++GlassWatch *glass_watch_new(uint32_t width, uint32_t height);
++bool glass_watch_refresh(GlassWatch *watch, const uint16_t *glass, GlassGlitch *glitch);
++void glass_watch_free(GlassWatch *watch);
 +
 +#endif
 diff --git a/include/hw/i2c/esp32s3_i2c.h b/include/hw/i2c/esp32s3_i2c.h

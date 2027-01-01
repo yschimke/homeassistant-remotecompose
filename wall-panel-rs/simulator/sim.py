@@ -11,6 +11,7 @@ FIRMWARE is an ELF file, which needs espflash, or an image of the whole flash. T
   shot FILE.png           the screen
   tap X Y                 a finger, for a tenth of a second
   swipe X Y X Y [SECONDS] a finger that moves
+  glitches                what annoyed on the screen so far, with --glitches
   pace                    how the time went: the board's, this computer's, the caches, the screen
 
 --device is a file, or the name of one in devices/, with what a board has. --set changes how long
@@ -25,11 +26,13 @@ import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -102,7 +105,9 @@ class Log:
         self.changed = threading.Condition()
         self.is_over = False
         self.looked = 0
-        threading.Thread(target=self.read, args=(stream, is_quiet, save), daemon=True).start()
+        self.glitches = []
+        self.reader = threading.Thread(target=self.read, args=(stream, is_quiet, save), daemon=True)
+        self.reader.start()
 
     def read(self, stream, is_quiet, save):
         for raw in stream:
@@ -114,10 +119,17 @@ class Log:
                 save.flush()
             with self.changed:
                 self.lines.append(line)
+                if "glitch: " in line:
+                    self.glitches.append(line.partition("glitch: ")[2])
                 self.changed.notify_all()
         with self.changed:
             self.is_over = True
             self.changed.notify_all()
+
+    def found(self):
+        """Whether the firmware looks for glitches, and those so far."""
+        with self.changed:
+            return any("glitches: looking for them" in line for line in self.lines), list(self.glitches)
 
     def until(self, text, seconds):
         end = time.monotonic() + seconds
@@ -197,7 +209,73 @@ class Board:
         self.ask("screendump", filename=str(Path(path).resolve()), format="png")
 
 
-def do(board, log, steps, patience):
+def write_png(path, pixels, width):
+    """The glass, RGB565, as a picture that anything can show."""
+    rows = []
+    for start in range(0, len(pixels), width * 2):
+        row = bytearray(1)
+        for low, high in zip(pixels[start:start + width * 2:2], pixels[start + 1:start + width * 2:2]):
+            red, green, blue = high >> 3, (high & 7) << 3 | low >> 5, low & 31
+            row += bytes((red << 3 | red >> 2, green << 2 | green >> 4, blue << 3 | blue >> 2))
+        rows.append(bytes(row))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    size = struct.pack(">IIBBBBB", width, len(rows), 8, 2, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", size)
+                     + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+
+
+class Glitches:
+    """What the simulator saw on the glass, and what the firmware says of its own pictures."""
+
+    def __init__(self, folder, log, width):
+        self.folder = folder
+        self.log = log
+        self.width = width
+
+    def on_glass(self):
+        try:
+            lines = (self.folder / "glass.txt").read_text().splitlines()
+        except FileNotFoundError:
+            return None
+        found = []
+        for line in lines:
+            ms, first, last, rows, down = line.split()
+            what = f"{abs(int(down))} rows too {'low' if int(down) > 0 else 'high'}"
+            what = what if int(down) else "something else"
+            found.append(f"for one refresh, {rows} rows from {first} to {last} were {what}, until {ms} ms")
+        return found
+
+    def say(self):
+        """Prints all there were so far, and returns how many."""
+        glass = self.on_glass()
+        if glass is None:
+            print("the glass: nothing to see, as the screen never ran or the simulator is from before "
+                  "this: run build.sh", flush=True)
+        else:
+            print(f"the glass: {len(glass)} glitches", flush=True)
+            for glitch in glass:
+                print(f"  {glitch}", flush=True)
+        looks, drawn = self.log.found()
+        if looks:
+            print(f"the pictures: {len(drawn)} glitches", flush=True)
+            for glitch in drawn:
+                print(f"  {glitch}", flush=True)
+        else:
+            print("the pictures: this firmware doesn't look for glitches in them, as it was built without "
+                  "--features glitches", flush=True)
+        return len(glass or []) + len(drawn)
+
+    def save(self, to):
+        """The glass before and during the first of those on it."""
+        to.mkdir(parents=True, exist_ok=True)
+        for picture in sorted(self.folder.glob("glass-*.rgb565")):
+            write_png(to / f"{picture.stem}.png", picture.read_bytes(), self.width)
+
+
+def do(board, log, glitches, steps, patience):
     for step in filter(None, (step.strip() for step in steps.split(";"))):
         name, _, rest = step.partition(" ")
         words = rest.split()
@@ -214,6 +292,10 @@ def do(board, log, steps, patience):
             elif name == "swipe":
                 x, y, to_x, to_y, *seconds = map(float, words)
                 board.swipe(x, y, to_x, to_y, *(seconds or [0.3]))
+            elif name == "glitches":
+                if not glitches:
+                    fail("the step glitches needs --glitches")
+                glitches.say()
             elif name == "pace":
                 print(board.pace(), flush=True)
             else:
@@ -241,6 +323,10 @@ def main():
     about.add_argument("--log", type=argparse.FileType("w"), metavar="FILE", help="save the log")
     about.add_argument("--patience", type=float, default=60, metavar="SECONDS",
                        help="how long `until` waits (%(default)s)")
+    about.add_argument("--glitches", action="store_true",
+                       help="at the end, say what annoyed on the screen, and fail if anything did")
+    about.add_argument("--pictures", type=Path, metavar="FOLDER",
+                       help="with --glitches: save the glass before and during the first 20 on it")
     about.add_argument("--net", action="store_true",
                        help="an Ethernet port (OpenCores, at 0x600CD000) on this computer's network")
     about.add_argument("--gdb", action="store_true", help="wait for gdb on port 1234")
@@ -263,6 +349,8 @@ def main():
         environment["ESP32_TRACE"] = str(options.trace.resolve())
     with tempfile.TemporaryDirectory(prefix="esp32-sim-") as folder:
         folder = Path(folder)
+        if options.glitches:
+            environment["ESP32_GLASS"] = str(folder)
         if options.flash and options.flash.exists():
             image = options.flash.resolve()
         else:
@@ -287,9 +375,13 @@ def main():
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
         try:
             log = Log(qemu_run.stdout, options.quiet, options.log)
+            glitches = Glitches(folder, log, device.width) if options.glitches else None
             board = Board(folder / "qmp", options.fast, device)
             if options.do:
-                do(board, log, options.do, options.patience)
+                do(board, log, glitches, options.do, options.patience)
+                if glitches and log.found()[0]:
+                    # The firmware says what was wrong once the screen has come to rest.
+                    board.wait(1)
                 board.ask("quit")
             else:
                 qemu_run.wait()
@@ -298,6 +390,13 @@ def main():
         finally:
             qemu_run.kill()
             qemu_run.wait()
+        if glitches:
+            # What it printed last may still be on its way.
+            log.reader.join(5)
+            if options.pictures:
+                glitches.save(options.pictures)
+            if glitches.say():
+                sys.exit(1)
 
 
 if __name__ == "__main__":

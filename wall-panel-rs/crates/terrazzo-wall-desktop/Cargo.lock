@@ -575,6 +575,7 @@ dependencies = [
  "serde_json",
  "terrazzo-wall-client",
  "terrazzo-wall-frames",
+ "terrazzo-wall-glitches",
  "terrazzo-wall-home",
  "terrazzo-wall-panel",
  "terrazzo-wall-sample",
@@ -583,6 +584,10 @@ dependencies = [
 
 [[package]]
 name = "terrazzo-wall-frames"
+version = "0.1.0"
+
+[[package]]
+name = "terrazzo-wall-glitches"
 version = "0.1.0"
 
 [[package]]

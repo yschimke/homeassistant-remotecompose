@@ -38,6 +38,50 @@ SAMPLE_HOME=$PWD/../../crates/terrazzo-wall-cases/homes/1x cargo build --release
 The home in `homes/1.5x` is for a build at a scale of 1.5. `BENCH_ONLY=spinner` at build time keeps to the
 cases that begin so, for a trace of one.
 
+## What annoys on the screen
+
+`--glitches` lists at the end what shouldn't have been on the screen, and the exit code is then 1. The step
+`glitches` lists it so far. There are two places to look:
+
+- **The glass**, with any firmware. The simulator compares each refresh, 39 a second, with the one before and
+  the one after. Rows that were elsewhere for only one of them slipped on their way from memory to the
+  display, where no picture of the firmware's own shows it. A slip that stays for longer isn't found, nor one
+  that is there in every refresh, such as from firmware that stalls in each: nothing shows where the rows
+  belong.
+  `--pictures FOLDER` saves the glass before and during each.
+- **The pictures that the firmware draws**, if it is built with the feature `glitches`. It logs a line that
+  begins with `glitch:` for each, on a real panel too.
+
+```sh
+cargo build --release --features glitches   # in the board's folder
+./sim.py wall-panel.elf --glitches --do "until start:; wait 8; swipe 600 240 200 240; wait 8"
+```
+
+| The firmware says | When |
+|---|---|
+| moved 40 px down | Rows are higher or lower than before, on a page that nobody turned. If they went back at once, it says after how long. |
+| flickered | Something changed and was as before within 0.7 s |
+| blank | A part of the screen was empty for up to 0.7 s, then had something again |
+| 25% came 1200 ms after the rest of the page | At least 3% of a page changed within 3 s of its first picture, such as a photo |
+| a touch showed after 900 ms | The first change after a finger went up took more than 0.4 s |
+| a finger waited | It came down or went up while the panel did one thing for more than 0.4 s |
+| the glass showed rows out of step | The display's driver noticed that rows slipped, and put them right |
+
+The firmware knows pixels and touches, not the design. So it takes more than three changes in a row for an animation,
+and says nothing of what is in it, or beside it at the time. It doesn't see what moves sideways, what jumps
+within a second of a touch, or what is wrong all the time, such as letters that are cut off.
+
+After a touch that does nothing, a value that changes by itself within 3 s counts as its answer, and as a
+late one. The thermostat of the made-up home is like that: its − and + do nothing, and its temperature
+changes every 13 s.
+
+Each new picture is read whole from PSRAM for this, which holds up what comes next. The log says how long
+that takes, 25 to 32 ms. So measure speed without it, and don't leave it on a wall. It may make rows slip
+too, so look for those on the glass with firmware that doesn't have the feature.
+
+The [desktop panel](../README.md#trying-it) has `--glitches` too, and saves pictures of each. Time there
+doesn't pass while it draws, so nothing is slow.
+
 ## What a frame needs of the code cache
 
 The firmware runs from flash through a cache of 32 KB. Code that doesn't fit is read again, each frame:
