@@ -396,7 +396,7 @@ fn a_swipe_hides_it_and_still_turns_the_page() {
         tap(&mut panel, FREE.0, FREE.1);
         draw(&mut panel, &mut screen, 1000);
         assert!(has_bar(&screen));
-        swipe(&mut panel, (190.0, from), (90.0, from));
+        swipe(&mut panel, (130.0, from), (30.0, from));
         assert_eq!(panel.client().screen(), Some(name));
         draw(&mut panel, &mut screen, 2000);
         assert!(!has_bar(&screen));
@@ -839,4 +839,141 @@ fn the_list_goes_when_nobody_touches_it() {
     assert!(on.1.pixels == list);
     show_at(&mut on, 30_300);
     assert!(on.1.pixels != list && !has_bar(&on.1));
+}
+
+/// The bar's pin, in the pixels of [`picking`]'s screen and of [`started`]'s.
+const PIN: (f32, f32) = (458.0, 444.0);
+const PIN_AT_1: (f32, f32) = (172.0, 376.0);
+/// A row of the bar, and where its pin is blue when it stays.
+const PIN_HEAD: (u32, u32) = (172, 368);
+
+fn is_kept(screen: &Screen) -> bool {
+    has_bar(screen) && at(screen, PIN_HEAD.0, PIN_HEAD.1) == color(0x03_A9F4)
+}
+
+/// Answers all it asks for, with two screens of [`controls`] under other names.
+fn answer_lower(panel: &mut WallPanel<Rgb565>, name: &str) -> String {
+    let body = format!(
+        r#"{{"cursor": "1", "etag": "e", "screens": ["s0", "s1"], "cards": {{
+            "s0": {{"design": "{name}-0", "rc": "/rc/0", "values": {{}}}},
+            "s1": {{"design": "{name}-1", "rc": "/rc/1", "values": {{}}}}}}}}"#
+    );
+    let path = answer(panel, 200, body.as_bytes());
+    for _ in 0..2 {
+        answer(panel, 200, &controls());
+    }
+    path
+}
+
+/// A panel of two screens whose bar stays, with its designs made for that.
+fn kept() -> (WallPanel<Rgb565>, Screen) {
+    let (mut panel, mut screen) = started(2);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 100);
+    tap(&mut panel, PIN_AT_1.0, PIN_AT_1.1);
+    assert!(panel.is_waiting());
+    assert_eq!(panel.picked_bar(), Some(true));
+    assert_eq!(panel.picked_bar(), None, "it is told once");
+    draw(&mut panel, &mut screen, 200);
+    assert!(is_kept(&screen), "at once, over the cards there are");
+    assert!(answer_lower(&mut panel, "low").contains("&height=352&"));
+    draw(&mut panel, &mut screen, 300);
+    (panel, screen)
+}
+
+#[test]
+fn a_bar_whose_pin_is_tapped_stays() {
+    let (mut panel, mut screen) = kept();
+    for ms in [10_000, 100_000] {
+        draw(&mut panel, &mut screen, ms);
+        assert!(is_kept(&screen));
+    }
+    // A tap on nothing shows the rest, and the next touch hides only that.
+    let plain = screen.pixels.clone();
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 100_100);
+    assert!(is_kept(&screen) && screen.pixels != plain);
+    touch(&mut panel, TouchPhase::Down, FREE.0, FREE.1);
+    touch(&mut panel, TouchPhase::Cancel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 100_200);
+    assert!(screen.pixels == plain);
+}
+
+#[test]
+fn a_bar_that_stays_still_turns_pages_and_lets_cards_be_tapped() {
+    let (mut panel, mut screen) = kept();
+    tap(&mut panel, 372.0, 376.0);
+    assert_eq!(panel.client().screen(), Some("s1"));
+    draw(&mut panel, &mut screen, 400);
+    assert!(is_kept(&screen));
+    swipe(&mut panel, (100.0, 376.0), (250.0, 376.0));
+    assert_eq!(panel.client().screen(), Some("s0"));
+    draw(&mut panel, &mut screen, 500);
+    tap(&mut panel, 80.0, 50.0);
+    assert!(posted(&mut panel).0.contains("/actions/"));
+}
+
+/// Turning to a screen that is ready draws only the bar, and that is as it would be otherwise.
+#[test]
+fn a_screen_drawn_ahead_gets_the_bar_when_it_is_shown() {
+    let (mut panel, _) = kept();
+    let fonts = PanelFonts::new(MonoFonts);
+    let mut spare = Screen::new(400, 400);
+    while panel.prepare(true, Time::at(400), &mut spare, &fonts) == Ok(Prepared::Some) {}
+    panel.page(true);
+    assert_eq!(panel.take_turned(), Some(true));
+    assert!(draw(&mut panel, &mut spare, 500).is_drawn);
+    assert!(is_kept(&spare));
+    let above = spare.painted.iter().take(352 * 400);
+    assert!(above.into_iter().all(|painted| !painted));
+
+    let (mut other, mut whole) = kept();
+    other.page(true);
+    draw(&mut other, &mut whole, 500);
+    assert!(spare.pixels == whole.pixels);
+}
+
+#[test]
+fn a_bar_that_is_let_go_goes_and_gives_its_room_back() {
+    let (mut panel, mut screen) = kept();
+    tap(&mut panel, PIN_AT_1.0, PIN_AT_1.1);
+    assert_eq!(panel.picked_bar(), Some(false));
+    draw(&mut panel, &mut screen, 400);
+    assert!(has_bar(&screen) && !is_kept(&screen), "for another try");
+    // It goes even when Home Assistant doesn't answer, and leaves nothing of it there.
+    draw(&mut panel, &mut screen, 5_500);
+    assert_eq!(at(&screen, 200, 399), color(0));
+    assert_eq!(at(&screen, PIN_HEAD.0, PIN_HEAD.1), color(0));
+    assert!(answer_lower(&mut panel, "high").contains("&height=400&"));
+    draw(&mut panel, &mut screen, 5_600);
+    assert!(!has_bar(&screen));
+}
+
+#[test]
+fn a_panel_can_start_with_the_bar() {
+    let config = Config {
+        keeps_bar: true,
+        ..common::config(SIZE)
+    };
+    let mut panel = scaled_by(config, &[(&controls(), "{}")]);
+    let mut screen = Screen::new(400, 400);
+    draw(&mut panel, &mut screen, 0);
+    assert!(is_kept(&screen));
+    assert_eq!(panel.picked_bar(), None);
+}
+
+/// Both are in the bar at the board's larger size, and a style leaves the bar there.
+#[test]
+fn the_bar_stays_through_another_style() {
+    let mut on = picking();
+    tap(&mut on.0, CLOSE.0, CLOSE.1);
+    show_at(&mut on, 300);
+    tap(&mut on.0, PIN.0, PIN.1);
+    assert_eq!(on.0.picked_bar(), Some(true));
+    tap(&mut on.0, STYLE.0, STYLE.1);
+    tap(&mut on.0, CLASSIC.0, CLASSIC.1);
+    assert_eq!(on.0.picked_style(), Some("classic"));
+    show_at(&mut on, 400);
+    show_at(&mut on, 60_000);
+    assert!(has_button(&on.1));
 }

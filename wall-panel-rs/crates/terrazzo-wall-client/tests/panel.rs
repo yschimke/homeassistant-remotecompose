@@ -754,6 +754,28 @@ fn another_style_is_asked_for_at_once_and_keeps_the_place() {
 }
 
 #[test]
+fn a_bar_that_stays_has_lower_designs_made_and_keeps_the_place() {
+    let mut client = loaded(Config {
+        scale: 1.5,
+        ..config()
+    });
+    client.page(true);
+    events(&mut client);
+    assert!(!client.set_keeps_bar(false), "it is like that");
+    assert!(client.set_keeps_bar(true) && client.keeps_bar());
+    assert_eq!(events(&mut client), [], "what is on the screen stays");
+    let first = FIRST.replace("d1", "e1").replace("d2", "e2");
+    let values = format!("{API}/values/wall-panel?screens=0&wait=0");
+    let path = answer(&mut client, &values, 200, &first);
+    assert!(path.contains("&width=533&height=272&"), "{path}");
+    answer(&mut client, "/rc/e2", 200, "two");
+    assert!(events(&mut client).contains(&show("b", "e2")));
+    assert!(client.set_keeps_bar(false));
+    let path = answer(&mut client, &values, 200, FIRST);
+    assert!(path.contains("&width=533&height=320&"), "{path}");
+}
+
+#[test]
 fn after_a_style_that_cannot_be_fetched_another_can() {
     let mut client = loaded(config());
     events(&mut client);

@@ -5,7 +5,7 @@
 )]
 use std::collections::BTreeSet;
 
-use terrazzo_wall_client::{RECOMMENDED, STYLES, known_style};
+use terrazzo_wall_client::{Kept, RECOMMENDED, STYLES, known_style};
 
 /// What is in the brackets after `name = ` in the integration.
 fn list(name: &str) -> String {
@@ -54,4 +54,48 @@ fn only_a_whole_id_is_known() {
     ] {
         assert_eq!(known_style(damaged), None);
     }
+}
+
+#[test]
+fn what_was_chosen_is_read_as_it_was_kept() {
+    for style in [None, Some("ikea")] {
+        for keeps_bar in [None, Some(true), Some(false)] {
+            let kept = Kept { style, keeps_bar };
+            assert_eq!(Kept::from_bytes(kept.to_text().as_bytes()), kept);
+        }
+    }
+}
+
+#[test]
+fn a_style_kept_by_an_older_build_is_read() {
+    let style = Some("ikea");
+    let keeps_bar = None;
+    assert_eq!(Kept::from_bytes(b"ikea"), Kept { style, keeps_bar });
+}
+
+#[test]
+fn what_is_damaged_was_not_chosen() {
+    let keeps_bar = Some(true);
+    let style = None;
+    let read = Kept::from_bytes(b"steampunk\nbar=stays");
+    assert_eq!(read, Kept { style, keeps_bar });
+    for damaged in [&b"\nbar=sta"[..], b"", b"\n\n", &[0xFF; 9]] {
+        assert_eq!(Kept::from_bytes(damaged), Kept::default());
+    }
+}
+
+#[test]
+fn choosing_one_thing_leaves_the_other() {
+    let style = |id| Kept {
+        style: Some(id),
+        ..Kept::default()
+    };
+    let bar = |stays| Kept {
+        keeps_bar: Some(stays),
+        ..Kept::default()
+    };
+    let both = style("ikea").with(bar(true));
+    assert_eq!(both.to_text(), "ikea\nbar=stays");
+    assert_eq!(both.with(style("braun")).to_text(), "braun\nbar=stays");
+    assert_eq!(both.with(bar(false)).to_text(), "ikea\nbar=goes");
 }

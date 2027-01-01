@@ -5,7 +5,8 @@
 //! [`WallPanel::handle`], passes on touches, and calls [`WallPanel::draw`] with its frame buffer.
 //! In between, this puts live values into the document, turns the document's `ha` actions into
 //! posts, pages on a swipe to the left or right, and opens the details of a card that a finger is
-//! held on. A tap on nothing shows where the panel is and can go, and what can be tapped.
+//! held on. A tap on nothing shows where the panel is and can go, and what can be tapped. The bar of
+//! that can stay, with the document in the room above it.
 //!
 //! The document is laid out at the screen's size in dp, and drawn [`Config::scale`] times as large.
 //! The frame, a touch and all else the host sees are in the screen's pixels.
@@ -74,6 +75,8 @@ struct Playing<C> {
     slots: Slots,
     touchable: Touchable,
     pictures: Pictures,
+    /// In pixels.
+    height: u32,
 }
 
 impl<C: PanelColor> Playing<C> {
@@ -118,6 +121,7 @@ impl<C: PanelColor> Playing<C> {
             slots,
             touchable,
             pictures: Pictures::default(),
+            height: size.height,
         })
     }
 }
@@ -139,6 +143,8 @@ pub struct WallPanel<C> {
     picker: Option<Picker>,
     /// What was picked from it, for the host to keep.
     picked: Option<&'static str>,
+    /// The same of whether the bar stays.
+    picked_bar: Option<bool>,
     /// What is wrong, the first that isn't empty: with the host, with the design, or what the
     /// client says.
     host: String,
@@ -154,8 +160,8 @@ pub struct WallPanel<C> {
     /// There may be a picture to decode, now that the last frame is on the screen.
     has_pictures: bool,
     now_ms: fn() -> u64,
-    /// The dashboard, view and card style the last request was for.
-    asked: (String, usize, String),
+    /// The dashboard, view and card style the last request was for, and whether the bar was to stay.
+    asked: (String, usize, String, bool),
     /// What paging back and paging on would show.
     ahead: [Option<Ahead<C>>; 2],
     /// Counts what may have changed them, and says which of it each has taken in.
@@ -179,18 +185,21 @@ enum SinceTurn {
 impl<C: PanelColor> WallPanel<C> {
     /// A panel with nothing on it, on the screen `config` gives.
     pub fn new(config: Config) -> Self {
+        let mut overlay = Overlay::default();
+        overlay.keep_bar(config.keeps_bar);
         Self {
             size: Size::new(config.width, config.height),
             scale: config.scale(),
             font_scale: config.font_scale(),
-            asked: (String::new(), 0, config.style.clone()),
+            asked: (String::new(), 0, config.style.clone(), config.keeps_bar),
             client: WallClient::new(config),
             playing: None,
             swipe: Swipe::No,
             hold: Hold::No,
-            overlay: Overlay::default(),
+            overlay,
             picker: None,
             picked: None,
+            picked_bar: None,
             host: String::new(),
             problem: String::new(),
             trouble: String::new(),
@@ -251,16 +260,18 @@ impl<C: PanelColor> WallPanel<C> {
     }
 
     /// Whether something waits that a poll the host is holding should give way to: a tap, another
-    /// dashboard or card style to fetch, or a picture that isn't there yet. What the poll would have answered comes with the next one.
+    /// dashboard or card style to fetch, designs of another height for the bar, or a picture that isn't
+    /// there yet. What the poll would have answered comes with the next one.
     pub fn is_waiting(&self) -> bool {
         self.is_post_waiting
             || self.asked != self.place()
             || self.is_polling && self.client.is_picture_missing()
     }
 
-    fn place(&self) -> (String, usize, String) {
+    fn place(&self) -> (String, usize, String, bool) {
         let (dashboard, _, view) = self.client.place();
-        (dashboard.into(), view, self.client.style().into())
+        let style = self.client.style().into();
+        (dashboard.into(), view, style, self.client.keeps_bar())
     }
 
     /// Goes to the next screen or the one before.
@@ -285,6 +296,42 @@ impl<C: PanelColor> WallPanel<C> {
     /// [`Config::style`].
     pub fn picked_style(&mut self) -> Option<&'static str> {
         self.picked.take()
+    }
+
+    /// Whether the bar is to stay, once after that was changed on the panel: keep it for the next
+    /// start's [`Config::keeps_bar`].
+    pub fn picked_bar(&mut self) -> Option<bool> {
+        self.picked_bar.take()
+    }
+
+    /// The document's size in pixels: the screen's, without a bar that stays.
+    fn document_size(&self) -> Size {
+        if !self.client.keeps_bar() {
+            return self.size;
+        }
+        let [_, height] = self.size_dp();
+        // As the bar's own top is rounded.
+        let top = (height - BAR).max(1.0) * self.scale + 0.5;
+        Size::new(self.size.width, top as u32)
+    }
+
+    /// Has the bar stay, or go again.
+    fn keep_bar(&mut self, keeps_bar: bool) {
+        self.overlay.keep_bar(keeps_bar);
+        if keeps_bar {
+            self.overlay.hide();
+        } else {
+            // For as long as after a tap, and once the cards have its room too.
+            self.overlay.show();
+            self.overlay.stay();
+        }
+        self.picked_bar = Some(keeps_bar);
+        // They are as high as they were to be.
+        self.ahead = [None, None];
+        self.prepared = [None; 2];
+        self.client.set_keeps_bar(keeps_bar);
+        self.is_stale = true;
+        self.take_events();
     }
 
     /// The screen's size in dp.
@@ -407,6 +454,7 @@ impl<C: PanelColor> WallPanel<C> {
                 self.picker = Some(Picker::new(self.size_dp(), self.font_scale, style));
                 self.is_stale = true;
             }
+            Button::Keep => self.keep_bar(!self.client.keeps_bar()),
         }
     }
 
@@ -537,9 +585,12 @@ impl<C: PanelColor> WallPanel<C> {
             self.open_details(start);
         }
         self.is_stale |= self.overlay.expire(time.monotonic_ms);
-        if self.overlay.is_shown() {
+        // This frame was drawn ahead, and is right but for the bar.
+        let is_turned = self.since_turn == SinceTurn::Showing;
+        if self.overlay.has_bar() {
             let bar = self.bar();
-            self.is_stale |= self.overlay.say(bar);
+            let is_new = self.overlay.say(bar);
+            self.is_stale |= is_new && (!is_turned || self.overlay.is_out());
         }
         let is_stale = core::mem::take(&mut self.is_stale);
         // A host that has made its other frame the same since says 1.
@@ -569,18 +620,21 @@ impl<C: PanelColor> WallPanel<C> {
             target.clear(C::from_rgb8(0, 0, 0))?;
         }
         // The document knows nothing of these, so each frame it draws needs them again.
-        if target.any {
-            if self.overlay.is_shown() {
+        if target.any || (is_turned && self.overlay.has_bar()) {
+            if !self.overlay.has_bar() {
+                self.clear_below(&mut target)?;
+            }
+            if self.overlay.is_out() {
                 let areas = self.tappable();
                 if self.overlay.outline(areas) && !is_stale {
                     // The frame may have kept what was outlined before.
                     self.is_stale = true;
                     next = NextFrame::Now;
                 }
-                let (scale, font_scale) = (self.scale, self.font_scale);
-                self.overlay.draw(scale, font_scale, &mut target, fonts)?;
             }
-            let bar = if self.overlay.is_shown() { BAR } else { 0.0 };
+            let (scale, font_scale) = (self.scale, self.font_scale);
+            self.overlay.draw(scale, font_scale, &mut target, fonts)?;
+            let bar = if self.overlay.has_bar() { BAR } else { 0.0 };
             draw_line(
                 self.status(),
                 [self.scale, self.font_scale],
@@ -612,6 +666,24 @@ impl<C: PanelColor> WallPanel<C> {
         })
     }
 
+    /// Clears what a document leaves free that was made for the room above the bar, when the bar has
+    /// gone and another one has yet to come.
+    fn clear_below<D: DrawTarget<Color = C>>(&self, target: &mut D) -> Result<(), D::Error> {
+        let Some(playing) = &self.playing else {
+            return Ok(());
+        };
+        let from = playing.height;
+        let height = self.size.height.saturating_sub(from);
+        if height == 0 {
+            return Ok(());
+        }
+        let below = Rectangle::new(
+            Point::new(0, from as i32),
+            Size::new(self.size.width, height),
+        );
+        target.fill_solid(&below, C::from_rgb8(0, 0, 0))
+    }
+
     fn take_events(&mut self) {
         self.news = self.news.wrapping_add(1);
         // Values come before the document they are for.
@@ -641,6 +713,7 @@ impl<C: PanelColor> WallPanel<C> {
         self.is_stale = true;
         self.turned = None;
         self.since_turn = SinceTurn::Drawn;
+        let size = self.document_size();
         let problem = if let Some((mut ready, new)) = self.take_ahead(sha, &values) {
             ready.slots.push(&mut ready.live, new);
             // They aren't decoded ahead.
@@ -649,12 +722,7 @@ impl<C: PanelColor> WallPanel<C> {
             String::new()
         } else {
             let document = self.client.design(sha).unwrap_or_default();
-            match Playing::load(
-                (sha, document),
-                self.size,
-                [self.scale, self.font_scale],
-                values,
-            ) {
+            match Playing::load((sha, document), size, [self.scale, self.font_scale], values) {
                 Ok(playing) => {
                     self.playing = Some(playing);
                     String::new()
@@ -664,7 +732,7 @@ impl<C: PanelColor> WallPanel<C> {
         };
         self.overlay.design_changed();
         // Neither is drawn ahead.
-        self.is_stale |= self.overlay.is_shown() || self.picker.is_some();
+        self.is_stale |= self.overlay.is_out() || self.picker.is_some();
         self.set_line(|panel| panel.problem = problem);
     }
 

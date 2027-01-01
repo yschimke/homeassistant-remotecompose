@@ -1,18 +1,19 @@
 //! The first view's pages and values in flash, for the panel to show them right after a restart, and
-//! the card style that was picked on it.
+//! the card style that was picked on it and whether its bar stays.
 //!
 //! `terrazzo-wall-client`'s `Saver` decides when to write: half a minute after a start, and then
 //! once an hour at most, if anything has changed. What the home shows is in flash unencrypted, as the
 //! network's password is.
 use alloc::vec::Vec;
 
+use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_bootloader_esp_idf::partitions::FlashStorage;
 use portable_atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use terrazzo_wall_client::{Save, fitting, known_style};
+use terrazzo_wall_client::{Kept as Chosen, Save, fitting};
 use terrazzo_wall_slots::Fault;
 use terrazzo_wall_slots::shelf::{Kept, Shelf};
 
@@ -28,11 +29,13 @@ const LOOK: Duration = Duration::from_secs(1);
 /// After this many crashes in a row, what was saved may be why.
 const CRASHES: u32 = 2;
 
-/// How long after a style was picked it is written: somebody may be trying one after the other.
+/// How long after something was chosen it is written: somebody may be trying one after the other.
 const SETTLED: Duration = Duration::from_secs(2);
 
 /// The style picked last, to write.
 pub(crate) static STYLE: Signal<CriticalSectionRawMutex, &'static str> = Signal::new();
+/// Whether the bar is to stay, to write.
+pub(crate) static BAR: Signal<CriticalSectionRawMutex, bool> = Signal::new();
 /// What to write next.
 pub(crate) static SAVES: Channel<CriticalSectionRawMutex, Save, 1> = Channel::new();
 /// The last one couldn't be written.
@@ -85,67 +88,88 @@ pub(crate) async fn read(life: &Life) -> Option<Pages> {
     pages.ok().flatten()
 }
 
-/// The card style picked on this panel, if it's one that this build has. Call it when
-/// [`read`] is.
-pub(crate) async fn read_style(life: &Life) -> Option<&'static str> {
+/// What was chosen on this panel, such as its card style. What wasn't, or isn't known to this build, is
+/// as the build has it. Call it when [`read`] is.
+pub(crate) async fn read_choice(life: &Life) -> Chosen {
     if life.start.crashes >= CRASHES {
         log!(
-            "card style: the build's, after {} crashes",
+            "card style and bar: the build's, after {} crashes",
             life.start.crashes
         );
-        return None;
+        return Chosen::default();
     }
     let mut flash = life.flash.lock().await;
-    let flash = flash.as_mut()?;
-    let choice = Shelf::find(flash).and_then(|shelf| match shelf {
-        Some(shelf) => shelf.choice(flash),
-        None => Ok(None),
-    });
-    match choice {
-        Ok(Some(id)) => {
-            let style = known_style(&id);
-            match style {
-                Some(style) => log!("card style: {style}, picked on the panel"),
-                None => log!("card style: the build's, as the picked one is unknown"),
+    let Some(flash) = flash.as_mut() else {
+        return Chosen::default();
+    };
+    match choice(flash) {
+        Ok(chosen) => {
+            if let Some(style) = chosen.style {
+                log!("card style: {style}, picked on the panel");
             }
-            style
+            if let Some(stays) = chosen.keeps_bar {
+                log!("bar: stays: {stays}, picked on the panel");
+            }
+            chosen
         }
-        Ok(None) => None,
         Err(fault) => {
-            log!("card style: can't be read: {fault:?}");
-            None
+            log!("card style and bar: can't be read: {fault:?}");
+            Chosen::default()
         }
     }
 }
 
-/// Writes each style that is picked. It doesn't wait for the screen to be left alone, as the pages do:
-/// it is one sector, and a power cut soon after shouldn't lose it.
+fn choice(flash: &mut FlashStorage<'_>) -> Result<Chosen, Fault> {
+    let bytes = match Shelf::find(flash)? {
+        Some(shelf) => shelf.choice(flash)?,
+        None => None,
+    };
+    Ok(bytes.map_or_else(Chosen::default, |bytes| Chosen::from_bytes(&bytes)))
+}
+
+/// The next thing that is chosen.
+async fn chosen() -> Chosen {
+    match select(STYLE.wait(), BAR.wait()).await {
+        Either::First(style) => Chosen {
+            style: Some(style),
+            ..Chosen::default()
+        },
+        Either::Second(stays) => Chosen {
+            keeps_bar: Some(stays),
+            ..Chosen::default()
+        },
+    }
+}
+
+/// Writes each thing that is chosen, beside what was before. It doesn't wait for the screen to be left
+/// alone, as the pages do: it is one sector, and a power cut soon after shouldn't lose it.
 #[embassy_executor::task]
-pub(crate) async fn write_style(life: &'static Life) {
+pub(crate) async fn write_choice(life: &'static Life) {
     loop {
-        let mut style = STYLE.wait().await;
-        while let Ok(newer) = with_timeout(SETTLED, STYLE.wait()).await {
-            style = newer;
+        let mut new = chosen().await;
+        while let Ok(newer) = with_timeout(SETTLED, chosen()).await {
+            new = new.with(newer);
         }
         let mut flash = life.flash.lock().await;
         let Some(flash) = flash.as_mut() else {
             continue;
         };
-        match write_choice(flash, style.as_bytes()).await {
-            Ok(true) => log!("card style: wrote {style}"),
-            Ok(false) => log!("card style: no room in flash for {style}"),
-            Err(fault) => log!("card style: can't be written: {fault:?}"),
+        match write_chosen(flash, new).await {
+            Ok(true) => log!("card style and bar: wrote {new:?}"),
+            Ok(false) => log!("card style and bar: no room in flash for {new:?}"),
+            Err(fault) => log!("card style and bar: can't be written: {fault:?}"),
         }
     }
 }
 
 /// False if this flash has no room for it.
-async fn write_choice(flash: &mut FlashStorage<'_>, choice: &[u8]) -> Result<bool, Fault> {
+async fn write_chosen(flash: &mut FlashStorage<'_>, new: Chosen) -> Result<bool, Fault> {
     let Some(shelf) = Shelf::find(flash)? else {
         return Ok(false);
     };
-    if shelf.choice(flash)?.as_deref() != Some(choice) {
-        let mut writing = shelf.write(flash, Kept::Choice, choice, None)?;
+    let text = choice(flash)?.with(new).to_text();
+    if shelf.choice(flash)?.as_deref() != Some(text.as_bytes()) {
+        let mut writing = shelf.write(flash, Kept::Choice, text.as_bytes(), None)?;
         while !fed::step(&mut writing, flash).await? {}
     }
     Ok(true)

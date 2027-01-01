@@ -1,5 +1,5 @@
 //! What a tap on nothing shows for a while: where the panel is, where it can go, and what can be
-//! tapped.
+//! tapped. Its bar can be kept there, below the cards.
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -15,7 +15,7 @@ const SHOWS: u64 = 5000;
 /// How far a finger strays before it is no tap, in dp.
 pub(crate) const SLOP: f32 = 8.0;
 /// How high the bar is, in dp, and how wide a button.
-pub(crate) const BAR: f32 = 48.0;
+pub(crate) const BAR: f32 = terrazzo_wall_client::BAR_DP as f32;
 pub(crate) const BUTTON: f32 = 56.0;
 /// How wide the button with a word on it is.
 const STYLE: f32 = 88.0;
@@ -39,6 +39,8 @@ pub(crate) enum Button {
     Next,
     /// Opens the list of card styles.
     Style,
+    /// Keeps the bar on the screen, or lets it go again.
+    Keep,
 }
 
 /// What the bar says, and which of its buttons do something.
@@ -63,6 +65,8 @@ impl Bar {
             self.has_previous.then_some(Button::Previous)
         } else if x >= width - 2.0 * BUTTON - STYLE {
             Some(Button::Style)
+        } else if x >= width - 3.0 * BUTTON - STYLE {
+            Some(Button::Keep)
         } else {
             None
         }
@@ -97,8 +101,12 @@ enum Finger {
 
 #[derive(Debug, Default)]
 pub(crate) struct Overlay {
-    /// What is drawn, while it shows.
-    bar: Option<Bar>,
+    /// What the bar says.
+    bar: Bar,
+    /// All of it shows, for a while.
+    is_out: bool,
+    /// The bar stays when the rest goes.
+    keeps_bar: bool,
     /// What can be tapped, as it was drawn.
     areas: Vec<Area>,
     /// Since the first frame it was in.
@@ -109,21 +117,31 @@ pub(crate) struct Overlay {
 }
 
 impl Overlay {
-    pub(crate) fn is_shown(&self) -> bool {
-        self.bar.is_some()
+    /// Whether all of it shows.
+    pub(crate) fn is_out(&self) -> bool {
+        self.is_out
+    }
+
+    /// Whether the bar is there, with or without the rest.
+    pub(crate) fn has_bar(&self) -> bool {
+        self.is_out || self.keeps_bar
+    }
+
+    pub(crate) fn keep_bar(&mut self, keeps_bar: bool) {
+        self.keeps_bar = keeps_bar;
     }
 
     pub(crate) fn show(&mut self) {
-        self.bar = Some(Bar::default());
+        self.is_out = true;
         self.since = None;
     }
 
-    /// True when it was there.
+    /// Leaves only a bar that stays. True when there was more.
     pub(crate) fn hide(&mut self) -> bool {
         self.is_paging = false;
         // Kept by nothing: the panel is short of memory.
         self.areas = Vec::new();
-        self.bar.take().is_some()
+        core::mem::take(&mut self.is_out)
     }
 
     /// A button of its own turns the page: it stays, for as long as when it came.
@@ -139,7 +157,7 @@ impl Overlay {
 
     /// Another design is on the screen.
     pub(crate) fn design_changed(&mut self) {
-        if core::mem::take(&mut self.is_paging) && self.is_shown() {
+        if core::mem::take(&mut self.is_paging) && self.is_out {
             self.since = None;
         } else {
             self.hide();
@@ -148,7 +166,7 @@ impl Overlay {
 
     /// Hides it when it has been long enough. True when it did.
     pub(crate) fn expire(&mut self, now: u64) -> bool {
-        if !self.is_shown() {
+        if !self.is_out {
             return false;
         }
         let since = *self.since.get_or_insert(now);
@@ -157,14 +175,14 @@ impl Overlay {
 
     /// When to look again, in milliseconds. None: there is nothing to wait for.
     pub(crate) fn wait(&self, now: u64) -> Option<u32> {
-        let since = self.since.filter(|_| self.is_shown())?;
+        let since = self.since.filter(|_| self.is_out)?;
         u32::try_from(SHOWS.saturating_sub(now.saturating_sub(since))).ok()
     }
 
     /// Takes what the bar is to say. True when it says something else.
     pub(crate) fn say(&mut self, bar: Bar) -> bool {
-        let is_new = self.bar.as_ref() != Some(&bar);
-        self.bar = Some(bar);
+        let is_new = self.bar != bar;
+        self.bar = bar;
         is_new
     }
 
@@ -177,15 +195,14 @@ impl Overlay {
 
     /// Takes the next touch, in dp, on a screen of this size.
     pub(crate) fn follow(&mut self, touch: TouchEvent, [width, height]: [f32; 2]) -> Touched {
-        let on_bar = self.bar.as_ref().filter(|_| touch.y >= height - BAR);
-        let button = on_bar.and_then(|bar| bar.button(touch.x, width));
+        let is_bar = self.has_bar() && touch.y >= height - BAR;
+        let button = self.bar.button(touch.x, width).filter(|_| is_bar);
         if touch.phase == TouchPhase::Down {
             if let Some(button) = button {
                 self.finger = Finger::Button(button);
                 return Touched::Kept;
             }
-            let is_bar = on_bar.is_some();
-            let shows = !self.is_shown();
+            let shows = !self.is_out;
             self.finger = Finger::Elsewhere {
                 start: touch,
                 is_bar,
@@ -245,9 +262,10 @@ impl Overlay {
     where
         D: DrawTarget<Color: PanelColor>,
     {
-        let Some(bar) = &self.bar else {
+        if !self.has_bar() {
             return Ok(());
-        };
+        }
+        let bar = &self.bar;
         let screen = target.bounding_box().size;
         let (width, height) = (screen.width as f32 / scale, screen.height as f32 / scale);
         let top = height - BAR;
@@ -267,11 +285,11 @@ impl Overlay {
         let [wide, high] = MARK;
         let middle = top / 2.0;
         let (above, below) = (middle - high / 2.0, middle + high / 2.0);
-        if bar.has_previous {
+        if self.is_out && bar.has_previous {
             pen.fill([0.0, above, wide, below], GROUND)?;
             pen.arrow([wide / 2.0, middle], false, false, LIGHT)?;
         }
-        if bar.has_next {
+        if self.is_out && bar.has_next {
             pen.fill([width - wide, above, width, below], GROUND)?;
             pen.arrow([width - wide / 2.0, middle], true, false, LIGHT)?;
         }
@@ -296,12 +314,15 @@ impl Overlay {
         // Lighter than the bar, as nothing else says that the word is a button.
         let button = [style + 4.0, top + 6.0, style + STYLE - 4.0, height - 6.0];
         pen.fill(button, FAINT)?;
+        let keep = style - BUTTON;
+        let color = if self.keeps_bar { ACCENT } else { LIGHT };
+        pen.pin([keep + BUTTON / 2.0, middle], color)?;
         let word = "Style";
         let wide: f32 = word.chars().map(|c| fonts.advance(&font, c)).sum();
         let from = (style + STYLE / 2.0) * scale - wide / 2.0;
         let room = [from, (style + STYLE) * scale];
         write(word, &font, room, baseline, target, fonts)?;
-        let mut right = (style - 8.0) * scale;
+        let mut right = (keep - 4.0) * scale;
         let (at, count) = bar.at;
         if at > 0 {
             let position = alloc::format!("{at} of {count}");
@@ -329,6 +350,20 @@ impl<D: DrawTarget<Color: PanelColor>> Pen<'_, D> {
         let [width, height] = size.map(|side| u32::try_from(side).unwrap_or(0));
         let area = Rectangle::new(Point::new(left, top), Size::new(width, height));
         self.target.fill_solid(&area, D::Color::from_rgb8(r, g, b))
+    }
+
+    /// A drawing pin around `at`.
+    fn pin(&mut self, [x, y]: [f32; 2], color: [u8; 3]) -> Result<(), D::Error> {
+        // Half its width, and from where to where: the head, the neck, the collar and the needle.
+        for (half, from, to) in [
+            (6.0, -10.0, -7.0),
+            (4.0, -7.0, 0.0),
+            (8.0, 0.0, 3.0),
+            (1.0, 3.0, 10.0),
+        ] {
+            self.fill([x - half, y + from, x + half, y + to], color)?;
+        }
+        Ok(())
     }
 
     /// An arrow to the left or the right around `at`: its head, or all of it.

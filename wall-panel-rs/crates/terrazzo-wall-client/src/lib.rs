@@ -9,7 +9,7 @@
 //! it, until Home Assistant answers. Until then nothing can be tapped.
 //!
 //! The C++ client in `wall-client/` is the fuller one: this has no settings screen but only
-//! [`WallClient::set_style`], and fetches nothing ahead of a switch.
+//! [`WallClient::set_style`] and [`WallClient::set_keeps_bar`], and fetches nothing ahead of a switch.
 #![no_std]
 extern crate alloc;
 
@@ -26,7 +26,7 @@ use alloc::vec::Vec;
 use pictures::{Key, Pictures};
 pub use saved::{Save, Saver, fitting};
 use saved::{Saved, SavedScreen};
-pub use styles::{RECOMMENDED, STYLES, known_style};
+pub use styles::{Kept, RECOMMENDED, STYLES, known_style};
 
 use api::{Action, ActionAnswer, CardAnswer, Dashboards, Held, HeldAnswer, Layout, Values};
 
@@ -47,6 +47,8 @@ const TAP_TIMEOUT_MS: u32 = 10_000;
 const DETAILS: &str = "terrazzo-details.";
 /// The view a details dashboard's Back button goes to. There is none: it is the way back.
 const BACK: &str = "back";
+/// How high the panel's bar is, in dp: what [`Config::keeps_bar`] takes off a design's height.
+pub const BAR_DP: u32 = 48;
 /// How many places the way back has. The oldest goes first.
 const WAY_BACK: usize = 8;
 
@@ -76,6 +78,8 @@ pub struct Config {
     /// text at twice its size. The design server lays designs out for it. One that is no number above
     /// 0 counts as 1. Read it with [`font_scale`](Self::font_scale).
     pub font_scale: f32,
+    /// The panel's bar stays below the cards, so that designs are [`BAR_DP`] lower than the screen.
+    pub keeps_bar: bool,
     /// What the player can play, by the design server's name for it.
     pub profile: String,
     /// The most memory designs may take. Those not on the view in use go first.
@@ -95,6 +99,7 @@ impl Default for Config {
             height: 480,
             scale: 1.0,
             font_scale: 1.0,
+            keeps_bar: false,
             profile: "androidx".into(),
             design_bytes: 1024 * 1024,
         }
@@ -112,9 +117,12 @@ impl Config {
         factor(self.font_scale)
     }
 
-    /// The screen's size in whole dp. Each design's canvas is this size.
+    /// The size of each design's canvas in whole dp: the screen's, without the bar if it stays.
     fn size_dp(&self) -> [u32; 2] {
-        [self.width, self.height].map(|pixels| (pixels as f32 / self.scale()) as u32)
+        let [width, height] =
+            [self.width, self.height].map(|pixels| (pixels as f32 / self.scale()) as u32);
+        let bar = if self.keeps_bar { BAR_DP } else { 0 };
+        [width, height.saturating_sub(bar).max(1)]
     }
 }
 
@@ -665,6 +673,30 @@ impl WallClient {
             return false;
         }
         self.config.style = style.into();
+        self.ask_again();
+        let name = STYLES.iter().find(|(id, _)| *id == style);
+        self.say(name.map_or(style, |(_, name)| name).into());
+        true
+    }
+
+    /// Whether the panel's bar stays on the screen.
+    pub fn keeps_bar(&self) -> bool {
+        self.config.keeps_bar
+    }
+
+    /// Has this place's designs made with room below them for the panel's bar, or without it. What is
+    /// on screen stays until they are here. False when they are like that.
+    pub fn set_keeps_bar(&mut self, keeps_bar: bool) -> bool {
+        if keeps_bar == self.config.keeps_bar {
+            return false;
+        }
+        self.config.keeps_bar = keeps_bar;
+        self.ask_again();
+        true
+    }
+
+    /// Asks for this place anew, as its designs are to be others.
+    fn ask_again(&mut self) {
         // On its way somewhere, it still goes there.
         let view = core::mem::take(&mut self.wanted_view);
         let screen = self.screen().map(ToString::to_string);
@@ -672,9 +704,6 @@ impl WallClient {
         self.leave_place();
         self.wanted_view = view;
         self.wanted_screen = screen;
-        let name = STYLES.iter().find(|(id, _)| *id == style);
-        self.say(name.map_or(style, |(_, name)| name).into());
-        true
     }
 
     /// Page through the dashboard: the view's screens, past those with nothing to show, then those
