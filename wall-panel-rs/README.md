@@ -245,7 +245,8 @@ None of this needs the panel in front of you. `$P` is `./panel.py <address> <key
    (`resyncs`). A build with `draw-on-demand` draws nothing ahead. `mode` is `safe` after three crashes in a row. With a Home Assistant, `home` says how far connecting got (`step`), how long
    each step took, and the last error.
 3. `$P log > panel.log`. It has what the last run and this one printed, with the seconds since each
-   started: Wi-Fi joins and why they failed, each step to Home Assistant, how long a tap took to show, what the least memory was
+   started: Wi-Fi joins (the end of the access point's address, its channel and the signal) and why they
+   failed, each step to Home Assistant, how long a tap took to show, what the least memory was
    in use for, restarts, and panics with where they came from. It survives a restart but not a power cut, and each run keeps only its newest 2.8 KB. So read it
    before you restart anything: a second restart loses the run that went wrong.
 4. `./panel.py crash <folder> < panel.log` names the functions behind the addresses. `<folder>` is

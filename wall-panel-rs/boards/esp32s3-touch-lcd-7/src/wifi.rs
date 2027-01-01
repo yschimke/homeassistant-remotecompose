@@ -206,12 +206,12 @@ async fn run(mut runner: Runner<'static, Interface>) {
 async fn keep_joined(mut controller: WifiController<'static>, stack: Stack<'static>) {
     loop {
         let (mut tries, mut last) = (0_u32, None);
-        loop {
+        let joined = loop {
             tries = tries.saturating_add(1);
             reached(State::Joining(tries, last));
             // The rest of what an error says names the network.
             let refusal = match with_timeout(JOIN, controller.connect_async()).await {
-                Ok(Ok(_)) => break,
+                Ok(Ok(joined)) => break joined,
                 Ok(Err(ConnectionError::Failed(info))) => Refusal::Reason(info.reason),
                 Ok(Err(ConnectionError::WifiError(error))) => Refusal::Radio(error),
                 Ok(Err(_)) => Refusal::Radio(WifiError::Other),
@@ -223,9 +223,12 @@ async fn keep_joined(mut controller: WifiController<'static>, stack: Stack<'stat
             }
             last = Some(refusal);
             Timer::after_secs(2).await;
-        }
+        };
+        // Enough to tell access points apart. The whole address could be looked up on a map.
         log!(
-            "Wi-Fi: joined on try {tries}, signal {:?}",
+            "Wi-Fi: joined ..{:02x} on channel {}, try {tries}, signal {:?}",
+            joined.bssid[5],
+            joined.channel,
             controller.rssi().ok()
         );
         reached(State::NoAddress);
