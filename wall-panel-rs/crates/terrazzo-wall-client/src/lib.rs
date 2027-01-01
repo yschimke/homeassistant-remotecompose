@@ -993,6 +993,7 @@ impl WallClient {
         self.paused = self.config.wait_s == 0;
         let was_whole = self.cursor.is_empty();
         self.cursor = answer.cursor;
+        let is_listed = answer.screens.is_some();
         if let Some(ids) = answer.screens {
             self.take_screens(ids);
             let left_out = answer.left_out.into_iter();
@@ -1010,9 +1011,9 @@ impl WallClient {
             }
         }
         // An older server doesn't send a screen that comes back whole, and it isn't here any more.
-        // Only after an answer that wasn't everything, or this would ask over and over.
+        // Once for each new list, or this would ask over and over for one that has no design.
         let is_unknown = |s: &Screen| s.shows() && s.design.is_empty();
-        if !was_whole && self.screens.iter().any(is_unknown) {
+        if is_listed && !was_whole && self.screens.iter().any(is_unknown) {
             self.cursor.clear();
         }
         self.drop_designs();

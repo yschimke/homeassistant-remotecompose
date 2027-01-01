@@ -370,8 +370,11 @@ fn a_screen_no_answer_has_a_design_for_is_asked_for_once() {
     answer(&mut client, API, 200, without);
     let path = answer(&mut client, API, 200, without);
     assert!(!path.contains("since="), "{path}");
-    let path = answer(&mut client, API, 200, without);
-    assert!(path.contains("since=1-2"), "waits for a change: {path}");
+    for _ in 0..3 {
+        let nothing = r#"{"cursor": "1-2", "etag": "e1", "cards": {}}"#;
+        let path = answer(&mut client, API, 200, nothing);
+        assert!(path.contains("since=1-2"), "waits for a change: {path}");
+    }
 }
 
 #[test]
