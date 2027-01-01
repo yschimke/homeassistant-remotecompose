@@ -165,7 +165,7 @@ pub struct WallPanel<C> {
     has_pictures: bool,
     now_ms: fn() -> u64,
     /// The dashboard, view and card style the last request was for, and whether the bar was to stay.
-    asked: (String, usize, String, bool),
+    asked: (u32, String, usize, String, bool),
     /// What paging back and paging on would show.
     ahead: [Option<Ahead<C>>; 2],
     /// Counts what may have changed them, and says which of it each has taken in.
@@ -195,7 +195,7 @@ impl<C: PanelColor> WallPanel<C> {
             size: Size::new(config.width, config.height),
             scale: config.scale(),
             font_scale: config.font_scale(),
-            asked: (String::new(), 0, config.style.clone(), config.keeps_bar),
+            asked: (0, String::new(), 0, config.style.clone(), config.keeps_bar),
             client: WallClient::new(config),
             playing: None,
             swipe: Swipe::No,
@@ -265,7 +265,7 @@ impl<C: PanelColor> WallPanel<C> {
     }
 
     /// Whether something waits that a poll the host is holding should give way to: a tap, another
-    /// dashboard or card style to fetch, designs of another height for the bar, or a picture that isn't
+    /// place or card style to fetch, designs of another height for the bar, or a picture that isn't
     /// there yet. What the poll would have answered comes with the next one.
     pub fn is_waiting(&self) -> bool {
         self.is_post_waiting
@@ -274,10 +274,17 @@ impl<C: PanelColor> WallPanel<C> {
                 && (self.client.is_picture_missing() || self.client.is_report_waiting())
     }
 
-    fn place(&self) -> (String, usize, String, bool) {
+    fn place(&self) -> (u32, String, usize, String, bool) {
         let (dashboard, _, view) = self.client.place();
         let style = self.client.style().into();
-        (dashboard.into(), view, style, self.client.keeps_bar())
+        let number = self.client.place_number();
+        (
+            number,
+            dashboard.into(),
+            view,
+            style,
+            self.client.keeps_bar(),
+        )
     }
 
     /// Goes to the next screen or the one before.
