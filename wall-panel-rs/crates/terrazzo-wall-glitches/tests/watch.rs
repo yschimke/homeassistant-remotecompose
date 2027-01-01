@@ -222,6 +222,25 @@ fn a_switch_that_goes_back_and_forth_after_a_tap_flickers() {
 }
 
 #[test]
+fn two_quick_taps_that_open_and_close_something_are_fine() {
+    let mut panel = Panel::on(&home(1, 104));
+    // Both are over before the first one shows.
+    panel.tap(60_000);
+    panel.tap(60_200);
+    panel.show(60_340, &home(1, 104).fill(TOP, 0));
+    panel.show(60_520, &home(1, 104));
+    assert_eq!(panel.whats(), []);
+    // A third change is nobody's wish.
+    let mut panel = Panel::on(&home(1, 104));
+    panel.tap(60_000);
+    panel.tap(60_200);
+    panel.show(60_340, &home(9, 104));
+    panel.show(60_520, &home(1, 104));
+    panel.show(60_700, &home(9, 104));
+    assert_eq!(panel.whats(), [What::Flickered(180)]);
+}
+
+#[test]
 fn a_card_that_is_gone_for_a_moment_leaves_a_gap() {
     let mut panel = Panel::on(&home(1, 104));
     panel.show(60_000, &home(1, 104).fill(TOP, 0));

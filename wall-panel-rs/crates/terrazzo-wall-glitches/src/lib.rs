@@ -181,6 +181,8 @@ pub struct Watch {
     streak: u32,
     touched_at: Option<u64>,
     is_down: bool,
+    /// How often a finger came down that no change has answered yet.
+    presses: u32,
     /// The end of a touch that hasn't shown yet.
     waiting: Option<u64>,
     /// When the panel last did one thing for long, and for how long.
@@ -205,6 +207,7 @@ impl Watch {
             streak: 0,
             touched_at: None,
             is_down: false,
+            presses: 0,
             waiting: None,
             stuck: None,
             maybe: Vec::new(),
@@ -224,6 +227,7 @@ impl Watch {
         }
         if is_down && !self.is_down {
             self.waiting = None;
+            self.presses = self.presses.saturating_add(1);
         } else if !is_down && self.is_down {
             // What changed while it was down was its answer.
             let is_answered = self.touched_at.is_some_and(|at| self.changed_at >= at);
@@ -283,6 +287,17 @@ impl Watch {
             self.find(at_ms, What::Slow(ms), None);
         }
 
+        // Each change answers one press. One that did nothing isn't waited for.
+        let is_recent = self
+            .touched_at
+            .is_some_and(|at| at_ms.saturating_sub(at) <= TOUCHED_MS);
+        let is_pressed = is_recent && self.presses > 0;
+        self.presses = if is_recent {
+            self.presses.saturating_sub(1)
+        } else {
+            0
+        };
+
         let before = core::mem::replace(&mut self.lines, lines);
         if is_turned {
             self.end_streak();
@@ -293,13 +308,13 @@ impl Watch {
             self.cells = cells(&self.lines).map(Cell::new).collect();
         } else {
             self.streak = self.streak.saturating_add(1);
-            self.compare(&before, at_ms);
+            self.compare(&before, at_ms, is_pressed);
         }
         self.changed_at = at_ms;
     }
 
-    /// Looks for what is wrong with a change within a page.
-    fn compare(&mut self, before: &[Line], at_ms: u64) {
+    /// Looks for what is wrong with a change within a page. `is_pressed`: a press asked for it.
+    fn compare(&mut self, before: &[Line], at_ms: u64, is_pressed: bool) {
         let is_asked = self.is_down
             || self
                 .touched_at
@@ -329,6 +344,7 @@ impl Watch {
             // With a touch in between, both may be what it asked for.
             if last.changed_at == 0
                 || ms > FLICKER_MS
+                || is_pressed
                 || touched_at.is_some_and(|at| at >= last.changed_at)
             {
                 continue;
