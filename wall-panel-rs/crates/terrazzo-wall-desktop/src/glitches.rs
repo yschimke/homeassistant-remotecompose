@@ -54,6 +54,15 @@ impl Glitches {
             }
             self.shown.push_back((now, screen.clone()));
         }
+        self.say(now)
+    }
+
+    /// Says what the screen hasn't come to rest after yet, as nothing follows.
+    pub(crate) fn end(&mut self) -> Result<(), Failure> {
+        self.say(u64::MAX)
+    }
+
+    fn say(&mut self, now: u64) -> Result<(), Failure> {
         for glitch in self.watch.take(now) {
             self.count += 1;
             println!("  glitch {}: {glitch}", self.count);

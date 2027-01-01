@@ -185,7 +185,8 @@ fn run() -> Result<bool, Failure> {
         is_fine &= desk.report(&path);
     }
     println!("slowest frame here: {} ms", desk.slowest_ms);
-    if let Some(glitches) = &desk.glitches {
+    if let Some(glitches) = &mut desk.glitches {
+        glitches.end()?;
         println!("glitches: {}", glitches.count);
         is_fine &= glitches.count == 0;
     }

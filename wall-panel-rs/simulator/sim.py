@@ -106,7 +106,8 @@ class Log:
         self.is_over = False
         self.looked = 0
         self.glitches = []
-        threading.Thread(target=self.read, args=(stream, is_quiet, save), daemon=True).start()
+        self.reader = threading.Thread(target=self.read, args=(stream, is_quiet, save), daemon=True)
+        self.reader.start()
 
     def read(self, stream, is_quiet, save):
         for raw in stream:
@@ -124,6 +125,11 @@ class Log:
         with self.changed:
             self.is_over = True
             self.changed.notify_all()
+
+    def found(self):
+        """Whether the firmware looks for glitches, and those so far."""
+        with self.changed:
+            return any("glitches: looking for them" in line for line in self.lines), list(self.glitches)
 
     def until(self, text, seconds):
         end = time.monotonic() + seconds
@@ -252,14 +258,15 @@ class Glitches:
             print(f"the glass: {len(glass)} glitches", flush=True)
             for glitch in glass:
                 print(f"  {glitch}", flush=True)
-        if any("glitches: looking for them" in line for line in self.log.lines):
-            print(f"the pictures: {len(self.log.glitches)} glitches", flush=True)
-            for glitch in self.log.glitches:
+        looks, drawn = self.log.found()
+        if looks:
+            print(f"the pictures: {len(drawn)} glitches", flush=True)
+            for glitch in drawn:
                 print(f"  {glitch}", flush=True)
         else:
             print("the pictures: this firmware doesn't look for glitches in them, as it was built without "
                   "--features glitches", flush=True)
-        return len(glass or []) + len(self.log.glitches)
+        return len(glass or []) + len(drawn)
 
     def save(self, to):
         """The glass before and during the first of those on it."""
@@ -372,6 +379,9 @@ def main():
             board = Board(folder / "qmp", options.fast, device)
             if options.do:
                 do(board, log, glitches, options.do, options.patience)
+                if glitches and log.found()[0]:
+                    # The firmware says what was wrong once the screen has come to rest.
+                    board.wait(1)
                 board.ask("quit")
             else:
                 qemu_run.wait()
@@ -381,6 +391,8 @@ def main():
             qemu_run.kill()
             qemu_run.wait()
         if glitches:
+            # What it printed last may still be on its way.
+            log.reader.join(5)
             if options.pictures:
                 glitches.save(options.pictures)
             if glitches.say():
