@@ -10,13 +10,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.OutcomeReceiver
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.appfunctions.AppFunctionManager
 import androidx.appfunctions.AppFunctionSearchSpec
 import androidx.appfunctions.metadata.AppFunctionMetadata
 import java.util.concurrent.Executor
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -102,7 +105,7 @@ internal object PhoneAbilities {
     val described = found.filter { it.packageName != context.packageName }.take(MAX_FUNCTIONS)
     val known = described.mapTo(mutableSetOf()) { it.packageName to it.id }
     return buildJsonArray {
-      for (function in described) add(describe(manager, function))
+      for (function in described) add(describe(context, function))
       // What only Android's index shows: a name, with no parameters to call it by.
       for ((packageName, id) in
         indexed.filter { it !in known }.take(MAX_FUNCTIONS - described.size)) {
@@ -119,31 +122,31 @@ internal object PhoneAbilities {
     }
   }
 
-  private suspend fun describe(manager: AppFunctionManager, function: AppFunctionMetadata) =
-    buildJsonObject {
-      put("package", function.packageName)
-      put("id", function.id)
-      function.description.takeIf { it.isNotBlank() }?.let { put("description", it.take(500)) }
-      put("reads", PhoneFunctionShapes.reads(function.id))
-      runCatching { PhoneFunctionShapes.parameters(function.parameters, function.components) }
-        .getOrNull()
-        ?.takeIf { it.isNotEmpty() && it.toString().length <= MAX_PARAMETERS }
-        ?.let { put("parameters", it) }
-      // Seeing a function is not being let to run it: ask Android about this one.
-      val refused =
-        if (PhoneCalls.wasDenied(function.packageName)) DENIED
-        else
-          try {
-            if (manager.isAppFunctionEnabled(function.packageName, function.id)) null
-            else "${function.packageName} has this function switched off"
-          } catch (e: CancellationException) {
-            throw e
-          } catch (e: Exception) {
-            "Android refused: ${e.message ?: e::class.simpleName}".take(300)
-          }
-      put("access", if (refused == null) "callable" else "listed")
-      refused?.let { put("refused", it) }
-    }
+  @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+  private suspend fun describe(context: Context, function: AppFunctionMetadata) = buildJsonObject {
+    put("package", function.packageName)
+    put("id", function.id)
+    function.description.takeIf { it.isNotBlank() }?.let { put("description", it.take(500)) }
+    put("reads", PhoneFunctionShapes.reads(function.id))
+    runCatching { PhoneFunctionShapes.parameters(function.parameters, function.components) }
+      .getOrNull()
+      ?.takeIf { it.isNotEmpty() && it.toString().length <= MAX_PARAMETERS }
+      ?.let { put("parameters", it) }
+    // Seeing a function is not being let to run it: ask Android about this one.
+    val refused =
+      if (PhoneCalls.wasDenied(function.packageName)) DENIED
+      else
+        try {
+          if (isEnabled(context, function.packageName, function.id)) null
+          else "${function.packageName} has this function switched off"
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          "Android refused: ${e.message ?: e::class.simpleName}".take(300)
+        }
+    put("access", if (refused == null) "callable" else "listed")
+    refused?.let { put("refused", it) }
+  }
 
   /** What one pass over AppSearch shows this app. */
   private class Index(val kinds: JsonArray, val functions: List<Pair<String, String>>)
@@ -217,6 +220,30 @@ internal object PhoneAbilities {
     return buildJsonObject {
       put("documents", JsonArray(documents))
       if (full) put("more", true)
+    }
+  }
+
+  /**
+   * Whether Android lets this app run [id] of [packageName], asked of the platform: the library's
+   * own question for another app's function is not public. Throws what Android answers when it
+   * refuses.
+   */
+  @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+  private suspend fun isEnabled(context: Context, packageName: String, id: String): Boolean {
+    val platform =
+      context.getSystemService(android.app.appfunctions.AppFunctionManager::class.java)
+        ?: error("No app functions on this device")
+    return suspendCancellableCoroutine { continuation ->
+      platform.isAppFunctionEnabled(
+        id,
+        packageName,
+        { it.run() },
+        object : OutcomeReceiver<Boolean, Exception> {
+          override fun onResult(result: Boolean) = continuation.resume(result)
+
+          override fun onError(error: Exception) = continuation.resumeWithException(error)
+        },
+      )
     }
   }
 

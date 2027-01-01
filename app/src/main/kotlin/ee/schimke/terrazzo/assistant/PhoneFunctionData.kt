@@ -159,12 +159,12 @@ internal object PhoneFunctionData {
     if (!containsKey(name)) return JsonNull
     return when (val resolved = resolve(type, components)) {
       is AppFunctionUnitTypeMetadata -> JsonNull
-      is AppFunctionBooleanTypeMetadata -> JsonPrimitive(getBooleanOrNull(name))
-      is AppFunctionIntTypeMetadata -> JsonPrimitive(getIntOrNull(name))
-      is AppFunctionLongTypeMetadata -> JsonPrimitive(getLongOrNull(name))
-      is AppFunctionFloatTypeMetadata -> JsonPrimitive(getFloatOrNull(name))
-      is AppFunctionDoubleTypeMetadata -> JsonPrimitive(getDoubleOrNull(name))
-      is AppFunctionStringTypeMetadata -> JsonPrimitive(getStringOrNull(name))
+      is AppFunctionBooleanTypeMetadata -> JsonPrimitive(getBoolean(name))
+      is AppFunctionIntTypeMetadata -> JsonPrimitive(getInt(name))
+      is AppFunctionLongTypeMetadata -> JsonPrimitive(getLong(name))
+      is AppFunctionFloatTypeMetadata -> JsonPrimitive(getFloat(name))
+      is AppFunctionDoubleTypeMetadata -> JsonPrimitive(getDouble(name))
+      is AppFunctionStringTypeMetadata -> JsonPrimitive(getString(name))
       is AppFunctionObjectTypeMetadata,
       is AppFunctionAllOfTypeMetadata ->
         getAppFunctionData(name)?.toJson(resolved, components) ?: JsonNull
