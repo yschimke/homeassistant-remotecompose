@@ -31,7 +31,9 @@ import ee.schimke.composeai.rccreation.compose.state.rdp
  * (`TerrazzoWidgetProvider`).
  *
  * The whole surface taps as [WidgetOpenApp] when it is captured for a launcher (a widget action
- * registry is in scope). The card's own controls sit inside it and take their taps first.
+ * registry is in scope). The card's own controls sit inside it and take their own taps; Android
+ * 16's player would run both, so the document written for it keeps each tap to the control under it
+ * (`RcApproximation.INNERMOST_CLICK`).
  */
 @Composable
 fun RemoteHaWidgetSurface(

@@ -50,7 +50,15 @@ fun captureLauncherWidgetDocument(
   val fontScale = context.captureFontScale
   val target = LauncherCardDesigns.targetFor(captureProfile === systemThemedWidgetsProfile)
   fun playable(bytes: ByteArray) =
-    LauncherCardDesigns.playableBy(target, bytes, densityDpi, fontScale)
+    LauncherCardDesigns.playableBy(
+      context,
+      target,
+      bytes,
+      widthPx,
+      heightPx,
+      densityDpi,
+      fontScale,
+    )
   // The card's own contents: only a filter that keeps them on the device may see them.
   if (fontFilter != null && fontFilter.readsContents) {
     val withFonts =

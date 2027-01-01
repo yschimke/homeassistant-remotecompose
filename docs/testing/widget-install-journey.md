@@ -1,10 +1,10 @@
 # Widget authoring and installation journey
 
-A phone user chooses a dashboard card, opens its details, and taps **Prepare a
-home screen widget** above the history charts. **Make it yours** provides a local
+A phone user long-presses a dashboard card and taps **Add to home screen**.
+**Make it yours** provides a local
 name edit and a live home screen preview. Compact (1×1), Medium and Roomy presets plus
 a corner drag let the user try a representative resize range before
-pressing **Install widget**. The install action stays visible while the preview
+pressing **Add widget**. The install action stays visible while the preview
 scrolls. Android then asks for confirmation and a home screen position. The single launcher provider
 starts every card at 1×1 and allows resizing upward to the launcher’s grid limits.
 The setup sheet shows a representative 4×4 sample, not an upper resize cap. Trying a larger preview does not

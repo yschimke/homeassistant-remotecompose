@@ -169,14 +169,26 @@ val robolectricSdk by configurations.creating {
   isCanBeConsumed = false
   isTransitive = false
 }
+// Android 16 and 17, whose RemoteViews play a widget's document as a launcher does
+// (LauncherPlayerParityTest). A configuration each: two versions of one module in the same one
+// resolve to the newer.
+val robolectricSdk36 by configurations.creating {
+  isCanBeConsumed = false
+  isTransitive = false
+}
+val robolectricSdk37 by configurations.creating {
+  isCanBeConsumed = false
+  isTransitive = false
+}
+val robolectricSdks = files(robolectricSdk, robolectricSdk36, robolectricSdk37)
 val prepareRobolectricSdk by
   tasks.registering(Sync::class) {
-    from(robolectricSdk)
+    from(robolectricSdks)
     into(layout.buildDirectory.dir("robolectric-sdk"))
   }
 
 tasks.withType<Test>().configureEach {
-  inputs.files(robolectricSdk)
+  inputs.files(robolectricSdks)
   // DesignedCardConvertersTest lists the checked-in card designs from disk.
   inputs.dir(rootProject.file("card-designs/ui-builder/designs")).withPropertyName("cardDesigns")
   dependsOn(prepareRobolectricSdk)
@@ -205,7 +217,11 @@ tasks.withType<Test>().configureEach {
   }
 }
 
-dependencies { robolectricSdk(libs.robolectric.sdk35) }
+dependencies {
+  robolectricSdk(libs.robolectric.sdk35)
+  robolectricSdk36(libs.robolectric.sdk36)
+  robolectricSdk37(libs.robolectric.sdk37)
+}
 
 // CI runs `./gradlew test` across modules; a multiplatform module has no `test` of its own, so
 // without this the converter tests would silently stop running there.

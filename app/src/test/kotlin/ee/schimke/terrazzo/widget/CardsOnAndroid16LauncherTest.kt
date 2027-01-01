@@ -2,6 +2,7 @@
 
 package ee.schimke.terrazzo.widget
 
+import android.app.Activity
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -29,6 +30,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 
 /**
@@ -141,7 +143,12 @@ private val snapshot by lazy {
 private fun launch(bytes: ByteArray): View {
   val document = platformWidgetDocument(bytes, android16Wire = true)
   val views = RemoteViews(RemoteViews.DrawInstructions.Builder(listOf(document)).build())
-  return FrameLayout(context).also { it.addView(views.apply(context, it)) }
+  // In a window, as on a launcher: the player learns the density when it is attached.
+  val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+  return FrameLayout(activity).also {
+    it.addView(views.apply(activity, it))
+    activity.setContentView(it)
+  }
 }
 
 private fun draw(view: View, width: Int, height: Int): Bitmap {

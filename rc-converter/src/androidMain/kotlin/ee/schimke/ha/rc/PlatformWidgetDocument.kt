@@ -15,6 +15,7 @@ import androidx.compose.remote.core.operations.FloatConstant
 import androidx.compose.remote.core.operations.FloatExpression
 import androidx.compose.remote.core.operations.IntegerExpression
 import androidx.compose.remote.core.operations.NamedVariable
+import androidx.compose.remote.core.operations.PathData
 import androidx.compose.remote.core.operations.TextData
 import androidx.compose.remote.core.operations.TextFromFloat
 import androidx.compose.remote.core.operations.TextLength
@@ -108,4 +109,6 @@ private val widgetResourceOperations =
     ColorAttribute::class.java,
     NamedVariable::class.java,
     DataListIds::class.java,
+    // An icon first used in a state that isn't shown is declared outside the canvas that draws it.
+    PathData::class.java,
   )

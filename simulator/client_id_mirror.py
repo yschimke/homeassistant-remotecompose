@@ -50,6 +50,7 @@ class ClientIdMirror:
     def stop(self) -> None:
         if self._server:
             self._server.shutdown()
+            self._server.server_close()
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def prepare(self, container: str, image: str) -> None:

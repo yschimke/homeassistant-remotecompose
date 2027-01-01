@@ -372,8 +372,11 @@ object LauncherDesigns {
         ?: return null
     val playable =
       LauncherCardDesigns.playableBy(
+        context,
         LauncherCardDesigns.targetFor(systemTheme),
         baked.bytes,
+        dpToPx(widthDp, densityDpi),
+        dpToPx(heightDp, densityDpi),
         densityDpi,
         context.captureFontScale,
       )

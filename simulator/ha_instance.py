@@ -42,15 +42,16 @@ PORCH_LIGHT_NAME = "Porch light"
 DASHBOARD_TITLE = "Outside"
 
 
-def dashboard(card_title: str = DASHBOARD_TITLE) -> dict:
-    """The default dashboard as `.storage/lovelace` holds it: one entities card, [card_title]."""
+def dashboard(card_title: str = DASHBOARD_TITLE, cards: list[dict] | None = None) -> dict:
+    """The default dashboard as `.storage/lovelace` holds it: [cards], else one entities card,
+    [card_title]."""
+    if cards is None:
+        cards = [{"type": "entities", "title": card_title, "entities": [PORCH_LIGHT]}]
     return {
         "version": 1,
         "minor_version": 1,
         "key": "lovelace",
-        "data": {"config": {"views": [{"title": "Home", "path": "home", "cards": [
-            {"type": "entities", "title": card_title, "entities": [PORCH_LIGHT]},
-        ]}]}},
+        "data": {"config": {"views": [{"title": "Home", "path": "home", "cards": cards}]}},
     }
 
 
@@ -71,10 +72,15 @@ class HomeAssistant:
         port: int = PORT,
         image: str | None = None,
         serve_client_id: bool = False,
+        config: str = "",
+        cards: list[dict] | None = None,
     ):
         """[serve_client_id]: serve the app's `client_id` page locally (`client_id_mirror`), for a
-        sandbox whose Docker cannot reach github.io."""
+        sandbox whose Docker cannot reach github.io. [config]: more `configuration.yaml`, such as
+        `demo:` for Home Assistant's demo devices. [cards]: the default dashboard's cards."""
         self.serve_client_id = serve_client_id
+        self.config = config
+        self.cards = cards
         self._mirror = None
         self.name = name
         self.port = port
@@ -115,8 +121,8 @@ class HomeAssistant:
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / "config"
             (config / ".storage").mkdir(parents=True)
-            (config / "configuration.yaml").write_text(CONFIG.read_text() + EXTRA_CONFIG)
-            (config / ".storage/lovelace").write_text(json.dumps(dashboard(), indent=2))
+            (config / "configuration.yaml").write_text(CONFIG.read_text() + EXTRA_CONFIG + self.config)
+            (config / ".storage/lovelace").write_text(json.dumps(dashboard(cards=self.cards), indent=2))
             subprocess.run(
                 ["docker", "cp", f"{config}/.", f"{self.name}:/config/"],
                 check=True, capture_output=True,
@@ -245,6 +251,17 @@ class HomeAssistant:
         )
         return json.loads(done.stdout)
 
+    def state(self, entity_id: str) -> str:
+        """[entity_id]'s state."""
+        headers = {"Authorization": f"Bearer {self._access_token()}"}
+        return self._send(f"/api/states/{entity_id}", None, headers)["state"]
+
+    def call(self, domain: str, service: str, entity_id: str) -> None:
+        """Calls a service on [entity_id], as another person or an automation would."""
+        self.post_json(
+            f"/api/services/{domain}/{service}", {"entity_id": entity_id}, self._access_token()
+        )
+
     def _access_token(self) -> str:
         """A fresh access token of the owner's, from Home Assistant's own login flow."""
         client_id = f"{self.url}/"
@@ -266,7 +283,7 @@ class HomeAssistant:
         body = urllib.parse.urlencode(form).encode()
         return self._send(path, body, {"Content-Type": "application/x-www-form-urlencoded"})
 
-    def _send(self, path: str, body: bytes, headers: dict) -> dict:
+    def _send(self, path: str, body: bytes | None, headers: dict) -> dict:
         request = urllib.request.Request(self.url + path, body, headers)
         with urllib.request.urlopen(request, timeout=30) as response:
             text = response.read().decode() or "{}"

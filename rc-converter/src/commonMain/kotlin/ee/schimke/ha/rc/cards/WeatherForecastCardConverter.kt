@@ -269,8 +269,9 @@ internal fun weatherData(card: CardConfig, snapshot: HaSnapshot): HaWeatherForec
         val dt = obj["datetime"]?.primitiveOrNull?.content
         HaWeatherDay(
           label = formatDayLabel(dt) ?: "",
-          high = high?.let { formatValueWithUnit(it, tempUnit) } ?: "—",
-          low = low?.let { formatValueWithUnit(it, tempUnit) } ?: "—",
+          // As Home Assistant's own card has it: a day's column is too narrow for the unit.
+          high = high?.let { "$it°" } ?: "—",
+          low = low?.let { "$it°" } ?: "—",
           icon = weatherIcon(cond),
         )
       }
@@ -278,7 +279,14 @@ internal fun weatherData(card: CardConfig, snapshot: HaSnapshot): HaWeatherForec
 
   // Today's high / low — the first forecast day is "today"; surface it
   // under the headline temperature to match HA's tile-styled weather card.
-  val highLow = days.firstOrNull()?.let { "${it.high} / ${it.low}" }
+  val highLow =
+    (forecast.firstOrNull() as? JsonObject)
+      ?.takeIf { days.isNotEmpty() }
+      ?.let { today ->
+        listOf("temperature", "templow").joinToString(" / ") { key ->
+          today[key]?.primitiveOrNull?.content?.let { formatValueWithUnit(it, tempUnit) } ?: "—"
+        }
+      }
 
   return HaWeatherForecastData(
     entityId = entityId,

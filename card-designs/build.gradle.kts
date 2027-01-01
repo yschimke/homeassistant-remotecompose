@@ -52,6 +52,7 @@ kotlin {
     }
     jvmMain.dependencies {
       implementation(libs.rc.creation.compose)
+      implementation(libs.rc.creation.compose.ui)
       implementation(libs.rc.player.compose)
       implementation(libs.cmp.ui)
       implementation(libs.cmp.foundation)
