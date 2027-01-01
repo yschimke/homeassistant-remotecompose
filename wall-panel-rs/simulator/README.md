@@ -69,6 +69,10 @@ The firmware knows pixels and touches, not the design. So it takes more than thr
 and says nothing of what is in it, or beside it at the time. It doesn't see what moves sideways, what jumps
 within a second of a touch, or what is wrong all the time, such as letters that are cut off.
 
+After a touch that does nothing, a value that changes by itself within 3 s counts as its answer, and as a
+late one. The thermostat of the made-up home is like that: its − and + do nothing, and its temperature
+changes every 13 s.
+
 Each new picture is read whole from PSRAM for this, which holds up what comes next. The log says how long
 that takes. So measure speed without it, and don't leave it on a wall.
 

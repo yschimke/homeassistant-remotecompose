@@ -34,7 +34,7 @@ mod on {
         pub(crate) fn new() -> Self {
             log!("glitches: looking for them");
             Self {
-                watch: memory::home(|| Watch::new(WIDTH as usize)),
+                watch: memory::home(|| Watch::new(WIDTH)),
                 busy_since: Instant::now(),
                 own_ms: 0,
                 slowest_ms: 0,

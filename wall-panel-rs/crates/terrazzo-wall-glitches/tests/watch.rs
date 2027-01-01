@@ -230,6 +230,22 @@ fn a_card_that_is_gone_for_a_moment_leaves_a_gap() {
 }
 
 #[test]
+fn what_was_wrong_for_a_moment_is_said_with_when_it_began() {
+    // So that the picture before that one is what the screen should have been.
+    let mut panel = Panel::on(&home(1, 104));
+    panel.show(60_000, &home(1, 104).fill(TOP, 0));
+    panel.show(60_300, &home(7, 104));
+    panel.show(70_000, &home(9, 104));
+    panel.show(70_200, &home(7, 104));
+    panel.found.extend(panel.watch.take(u64::MAX));
+    let found: Vec<_> = panel.found.iter().map(|g| (g.at_ms, g.what)).collect();
+    assert_eq!(
+        found,
+        [(60_000, What::Blank(300)), (70_000, What::Flickered(200))]
+    );
+}
+
+#[test]
 fn what_keeps_moving_is_an_animation() {
     let mut panel = Panel::on(&home(1, 104));
     for frame in 0..10 {

@@ -354,13 +354,15 @@ impl Watch {
             };
             self.maybe(at_ms, what, self.in_pixels(area));
         } else if filled.count >= BLANK_CELLS {
-            self.maybe(at_ms, What::Blank(filled_ms), self.in_pixels(filled.area()));
+            let begun = at_ms.saturating_sub(filled_ms);
+            self.maybe(begun, What::Blank(filled_ms), self.in_pixels(filled.area()));
         } else if is_late && ms <= LATE_MS && percent >= LATE_PERCENT && !is_mostly_back {
             self.is_settled = true;
             let area = self.in_pixels(changed.area());
             self.find(at_ms, What::Late { ms, percent }, Some(area));
         } else if back.count > 0 {
-            self.maybe(at_ms, What::Flickered(back_ms), self.in_pixels(back.area()));
+            let begun = at_ms.saturating_sub(back_ms);
+            self.maybe(begun, What::Flickered(back_ms), self.in_pixels(back.area()));
         }
     }
 
