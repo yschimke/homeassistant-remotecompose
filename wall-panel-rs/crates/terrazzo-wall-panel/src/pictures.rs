@@ -60,6 +60,8 @@ pub(crate) struct Pictures<C> {
 
 struct Reading<C> {
     id: usize,
+    /// A camera's next picture may come before this one is done, and has nothing of it.
+    version: u32,
     png: Box<Png<C>>,
     /// What it has taken so far.
     ms: u64,
@@ -238,20 +240,27 @@ impl<C: PanelColor> Pictures<C> {
                 id,
                 version,
                 declared,
-                came: self.decode(id, bytes, now_ms, step_ms),
+                came: self.decode((id, version), bytes, now_ms, step_ms),
             })
         })
     }
 
     /// Goes on with this one, or begins.
-    fn decode(&mut self, id: usize, bytes: &[u8], now_ms: fn() -> u64, step_ms: u64) -> Came<C> {
+    fn decode(
+        &mut self,
+        which: (usize, u32),
+        bytes: &[u8],
+        now_ms: fn() -> u64,
+        step_ms: u64,
+    ) -> Came<C> {
         let began = now_ms();
         if is_jpeg(bytes) {
             let picture = decode_jpeg(bytes);
             return Came::All(now_ms().saturating_sub(began), picture);
         }
-        let had = self.reading.take().filter(|had| had.id == id);
-        let reading = had.map_or_else(|| Reading::new(id, bytes), Ok);
+        let had = self.reading.take();
+        let had = had.filter(|had| (had.id, had.version) == which);
+        let reading = had.map_or_else(|| Reading::new(which, bytes), Ok);
         let mut reading = match reading {
             Ok(reading) => reading,
             Err(why) => return Came::All(0, Err(why)),
@@ -269,11 +278,16 @@ impl<C: PanelColor> Pictures<C> {
 }
 
 impl<C: PanelColor> Reading<C> {
-    fn new(id: usize, bytes: &[u8]) -> Result<Self, &'static str> {
+    fn new((id, version): (usize, u32), bytes: &[u8]) -> Result<Self, &'static str> {
         let (width, height) = png::size(bytes).ok_or(NOT_PNG)?;
         area(width, height)?;
         let png = Box::new(Png::new(bytes).map_err(why)?);
-        Ok(Self { id, png, ms: 0 })
+        Ok(Self {
+            id,
+            version,
+            png,
+            ms: 0,
+        })
     }
 
     fn done(self) -> Decoded<C> {

@@ -618,6 +618,82 @@ fn every_kind_of_png_is_read_as_another_decoder_does() {
 }
 
 #[test]
+fn one_color_of_a_png_can_be_clear() {
+    use BitDepth::{Eight, Four, One, Sixteen, Two};
+    use png::{BitDepth, ColorType};
+    let (width, height) = (16_usize, 32_usize);
+    for (color, depth) in [
+        (ColorType::Grayscale, One),
+        (ColorType::Grayscale, Two),
+        (ColorType::Grayscale, Four),
+        (ColorType::Grayscale, Eight),
+        (ColorType::Grayscale, Sixteen),
+        (ColorType::Rgb, Eight),
+        (ColorType::Rgb, Sixteen),
+    ] {
+        let channels = color.samples();
+        let bits = depth as usize;
+        let row = (width * channels * bits).div_ceil(8);
+        // Only a few colors, and some that differ from the clear one in the last bit of one channel.
+        let pixels: Vec<u8> = noise(row * height).iter().map(|v| v & 0x11).collect();
+        let clear: Vec<u8> = match bits {
+            16 => pixels[..channels * 2].to_vec(),
+            8 => pixels[..channels].iter().flat_map(|v| [0, *v]).collect(),
+            _ => vec![0, pixels[0] >> (8 - bits)],
+        };
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, width as u32, height as u32);
+        encoder.set_color(color);
+        encoder.set_depth(depth);
+        encoder.set_trns(clear);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&pixels).unwrap();
+        writer.finish().unwrap();
+        let what = format!("{color:?} {depth:?}");
+
+        let document = exact(width as i32, height as i32, &bytes);
+        let mut panel = panel(SIZE, &[(&document, "{}")]);
+        let mut screen = Screen::new(100, 60);
+        settle(&mut panel, &mut screen);
+        assert_eq!(panel.picture_problem(), None, "{what}");
+        let all = reference(&bytes);
+        assert!(all.contains(&None) && all.iter().any(Option::is_some));
+        for (i, want) in all.into_iter().enumerate() {
+            let is = at(&screen, (i % width) as u32, (i / width) as u32);
+            assert_eq!(is, want.unwrap_or(Rgb565::BLACK), "{what} at {i}");
+        }
+    }
+}
+
+#[test]
+fn a_cameras_next_picture_does_not_go_on_with_the_last() {
+    static NOW: AtomicU64 = AtomicU64::new(0);
+    let plain = |v: u8| -> Vec<u8> {
+        let noise = noise(400 * 300 * 3);
+        let pixels: Vec<u8> = noise.iter().map(|n| if v == 0 { *n } else { v }).collect();
+        png(400, 300, png::ColorType::Rgb, &pixels)
+    };
+    let (first, second) = (plain(0), plain(0xFF));
+    let mut panel = panel(SIZE, &[(&camera(), VALUES)]);
+    let mut screen = Screen::new(100, 60);
+    panel.set_clock(|| NOW.fetch_add(5, Ordering::Relaxed));
+    settle(&mut panel, &mut screen);
+    answer(&mut panel, 200, &first);
+    draw(&mut panel, &mut screen, 0);
+    draw(&mut panel, &mut screen, 0);
+    assert_eq!(panel.decoded_picture(), None, "it takes longer than a draw");
+    // The camera has another address for it, which is asked for at once.
+    change(
+        &mut panel,
+        r#"{"camera.s0.picture_url": "/api/pictures/2"}"#,
+    );
+    assert!(answer(&mut panel, 200, &second).starts_with("/api/pictures/2"));
+    while draw(&mut panel, &mut screen, 0).next == NextFrame::Now {}
+    assert_eq!(panel.picture_problem(), None);
+    assert_eq!(at(&screen, 2, 16), Rgb565::WHITE);
+}
+
+#[test]
 fn a_png_is_unpacked_however_it_was_packed() {
     use png::{Compression, Filter};
     let (width, height) = (97, 32);
