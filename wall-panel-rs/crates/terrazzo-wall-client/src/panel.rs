@@ -9,6 +9,9 @@ use crate::{
     API, Event, Kind, Method, Place, Request, SHORT_TIMEOUT_MS, SetUp, WallClient, encode,
 };
 
+/// How long after a report that Home Assistant failed at comes the next.
+const RETRY_MS: u64 = 60_000;
+
 /// What it shows is told once it has shown it for this long, so that a few pages in a row are one
 /// report.
 const SETTLED_MS: u64 = 300;
@@ -69,6 +72,8 @@ pub(crate) struct Reports {
     sent: Shown,
     /// It didn't take one: no more until it may be another.
     is_refused: bool,
+    /// It failed at one, and is asked again from then.
+    retry_ms: Option<u64>,
 }
 
 impl Reports {
@@ -81,6 +86,7 @@ impl Reports {
     pub(crate) fn again(&mut self) {
         self.told = None;
         self.is_refused = false;
+        self.retry_ms = None;
     }
 }
 
@@ -107,6 +113,9 @@ impl WallClient {
 
     /// Looks whether what is on the screen is something else than was told.
     pub(crate) fn look_for_news(&mut self) {
+        if self.reports.retry_ms.is_some_and(|at| self.now_ms >= at) {
+            self.reports.again();
+        }
         if self.config.identity.is_none() || self.reports.is_refused || self.reports.told.is_none()
         {
             return;
@@ -207,13 +216,19 @@ impl WallClient {
 
     pub(crate) fn reported(&mut self, status: u16, body: &[u8]) {
         let picked = core::mem::take(&mut self.reports.picked_sent);
-        if status == 0 {
+        if status == 0 || status >= 500 {
             // What was picked since then is newer.
             let newer = core::mem::take(&mut self.reports.picked);
             self.reports.picked = Picked {
                 style: newer.style.or(picked.style),
                 keeps_bar: newer.keeps_bar.or(picked.keeps_bar),
             };
+            if status != 0 {
+                // All else may work, so that doesn't wait for this.
+                self.reports.is_refused = true;
+                self.reports.retry_ms = Some(self.now_ms.saturating_add(RETRY_MS));
+                return;
+            }
             self.reports.again();
             self.say("can't reach Home Assistant".into());
             return self.back_off();

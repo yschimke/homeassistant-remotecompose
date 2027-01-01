@@ -176,6 +176,24 @@ fn it_works_with_a_home_assistant_that_takes_no_reports() {
 }
 
 #[test]
+fn it_registers_later_when_home_assistant_fails_at_it() {
+    let mut home = Home::new();
+    let report = home.next();
+    home.client.handle(&report, 503, b"");
+    let poll = home.settle();
+    assert!(!poll.path.contains("panel="), "all else works meanwhile");
+    home.wait(59_999);
+    home.client
+        .handle(&poll, 200, br#"{"cursor": "1-9", "cards": {}}"#);
+    let poll = home.next();
+    assert!(poll.path.contains("/values/"), "{}", poll.path);
+    home.wait(60_000);
+    home.client
+        .handle(&poll, 200, br#"{"cursor": "1-10", "cards": {}}"#);
+    said(&home.next());
+}
+
+#[test]
 fn it_tells_what_it_shows_once_that_stays() {
     let mut home = running();
     home.client.page(true);
