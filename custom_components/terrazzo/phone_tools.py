@@ -432,7 +432,8 @@ class Phones:
             future.set_exception(PhoneError(_text(error) or "The phone refused"))
             return True
         try:
-            too_long = len(json.dumps(result)) > MAX_RESULT
+            text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+            too_long = len(text) > MAX_RESULT
         except (TypeError, ValueError):
             future.set_exception(PhoneError("The phone's answer wasn't JSON"))
             return True
