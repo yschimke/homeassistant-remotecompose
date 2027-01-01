@@ -229,6 +229,18 @@ fn what_is_shown_meanwhile_goes_back_to_the_same_place() {
     assert_eq!(home.screen(), "home-1");
 }
 
+/// The way back may be within the view: only the number tells a host to end its poll then.
+#[test]
+fn going_back_ends_the_poll_within_a_view_too() {
+    let mut home = running();
+    home.show("home", None, 10);
+    let number = home.client.place_number();
+    home.wait(9_999);
+    assert_eq!(home.client.place_number(), number);
+    home.wait(1);
+    assert_ne!(home.client.place_number(), number);
+}
+
 #[test]
 fn somebody_who_went_back_stays_there() {
     let mut home = running();

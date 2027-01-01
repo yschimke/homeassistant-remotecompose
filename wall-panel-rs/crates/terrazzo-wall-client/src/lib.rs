@@ -697,6 +697,12 @@ impl WallClient {
         (&self.dashboard, &self.views, self.config.view)
     }
 
+    /// Another number each time the panel leaves for somewhere, also within a view or to the same one:
+    /// the answer to what was asked before that is dropped, so a poll for it should give way.
+    pub fn place_number(&self) -> u32 {
+        self.place
+    }
+
     /// The card style in use.
     pub fn style(&self) -> &str {
         &self.config.style
