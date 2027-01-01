@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.21.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.20.0...v1.21.0) (2027-01-01)
+
+
+### Features
+
+* **app:** manage wall panels from the phone, web and desktop ([#2230](https://github.com/yschimke/homeassistant-remotecompose/issues/2230)) ([2d924ae](https://github.com/yschimke/homeassistant-remotecompose/commit/2d924aeb059d11a994c5e26e9f850619ecb3ec17))
+* **wall:** fill a wall panel's screens with rich cards ([#2227](https://github.com/yschimke/homeassistant-remotecompose/issues/2227)) ([0914d41](https://github.com/yschimke/homeassistant-remotecompose/commit/0914d41a3639b76352b2ad29c02c9de2c849d7fa))
+* **wall:** log which access point the wall panel joins ([#2224](https://github.com/yschimke/homeassistant-remotecompose/issues/2224)) ([335fdad](https://github.com/yschimke/homeassistant-remotecompose/commit/335fdad26a9afd3a4486b82b6f717608c9080110))
+* **wall:** make each wall panel a device that automations can control ([#2225](https://github.com/yschimke/homeassistant-remotecompose/issues/2225)) ([d10ae80](https://github.com/yschimke/homeassistant-remotecompose/commit/d10ae80b5168365753465356bea741b85af871d1))
+
+
+### Bug Fixes
+
+* **cards:** keep a note's edge mark clear of its text on low-density screens ([#2228](https://github.com/yschimke/homeassistant-remotecompose/issues/2228)) ([4831ff2](https://github.com/yschimke/homeassistant-remotecompose/commit/4831ff2586fb3771092dfa330450bfac1c2e7bf3))
+* **wall:** keep a gauge at its own height in ten card styles ([#2226](https://github.com/yschimke/homeassistant-remotecompose/issues/2226)) ([acc326d](https://github.com/yschimke/homeassistant-remotecompose/commit/acc326d35d3b7b7d395e39c4aa1f6c622deda0ea))
+* **wall:** wait longer after each failure, also when the panel's report is answered ([#2232](https://github.com/yschimke/homeassistant-remotecompose/issues/2232)) ([abc7433](https://github.com/yschimke/homeassistant-remotecompose/commit/abc74332e37e05b00ed17bb7764189babe089585))
+
 ## [1.20.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.19.0...v1.20.0) (2027-01-01)
 
 
