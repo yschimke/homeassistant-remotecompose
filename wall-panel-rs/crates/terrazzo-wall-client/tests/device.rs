@@ -413,3 +413,41 @@ fn it_is_watched_for_as_long_as_it_is_told() {
     home.tell(&json!({"cursor": "1.6", "watch": 0}));
     assert!(!home.client.is_watched());
 }
+
+/// Home Assistant answers the report, but all else fails: the panel asks less and less often.
+#[track_caller]
+fn asks_less_often(status: u16, body: &Value) {
+    let mut home = running();
+    let mut poll = home.settle();
+    let mut waits = Vec::new();
+    for _ in 0..4 {
+        home.client.handle(&poll, 502, b"");
+        let Step::WaitMs(ms) = home.client.step() else {
+            panic!("asks again at once");
+        };
+        waits.push(ms);
+        home.wait(ms.into());
+        let report = home.next();
+        assert_eq!(report.path, format!("{API}/panels/esp32s3-0011"));
+        home.client
+            .handle(&report, status, body.to_string().as_bytes());
+        poll = home.next();
+        assert!(poll.path.contains("/values/"), "{}", poll.path);
+    }
+    assert_eq!(waits, [2_500, 5_000, 10_000, 20_000]);
+    // Once it works, the next failure starts over.
+    home.answer(&poll, &json!({"cursor": "1-9", "etag": "e"}));
+    let poll = home.settle();
+    home.client.handle(&poll, 502, b"");
+    assert!(matches!(home.client.step(), Step::WaitMs(2_500)));
+}
+
+#[test]
+fn a_report_that_is_taken_doesnt_end_the_waits() {
+    asks_less_often(200, &json!({"panel": {"cursor": "1.1"}}));
+}
+
+#[test]
+fn a_report_that_is_refused_doesnt_end_the_waits() {
+    asks_less_often(404, &json!({}));
+}

@@ -191,3 +191,21 @@ fn the_same_one_at_two_sizes_is_kept_twice_until_one_is_gone() {
     assert!(fetch(&mut client, 200, b"jpeg").contains("w=50"));
     assert!(request(&mut client).is_poll());
 }
+
+#[test]
+fn a_picture_says_nothing_about_the_rest() {
+    let mut client = live();
+    client.picture(CAMERA, 40, 30);
+    fetch(&mut client, 200, b"one");
+    let mut waits = Vec::new();
+    for now_ms in [61_000, 122_000, 183_000] {
+        let poll = request(&mut client);
+        client.handle(&poll, 502, b"");
+        if let Step::WaitMs(ms) = client.step() {
+            waits.push(ms);
+        }
+        client.set_time(now_ms);
+        fetch(&mut client, 200, b"one");
+    }
+    assert_eq!(waits, [2_500, 5_000, 10_000]);
+}
