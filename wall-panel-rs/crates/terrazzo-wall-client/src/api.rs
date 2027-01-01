@@ -77,6 +77,14 @@ pub(crate) struct News {
     pub(crate) settings: Option<Settings>,
     #[serde(default)]
     pub(crate) commands: Vec<Command>,
+    /// For how many seconds somebody watches the screen from afar. An older integration has none.
+    pub(crate) watch: Option<u32>,
+}
+
+/// The answer to a posted frame.
+#[derive(Deserialize)]
+pub(crate) struct Posted {
+    pub(crate) watch: u32,
 }
 
 /// What is set for this panel. What isn't is as the panel has it.
@@ -87,6 +95,9 @@ pub(crate) struct Settings {
     pub(crate) keeps_bar: Option<bool>,
     /// The dashboard to start on.
     pub(crate) start: Option<String>,
+    pub(crate) scale: Option<f32>,
+    pub(crate) font_scale: Option<f32>,
+    pub(crate) layout: Option<String>,
 }
 
 /// Something to do. One of a kind this doesn't know is left.
@@ -111,6 +122,7 @@ pub(crate) struct Report<'a> {
     pub(crate) height: u32,
     pub(crate) scale: f32,
     pub(crate) font_scale: f32,
+    pub(crate) layout: &'a str,
     pub(crate) style: &'a str,
     pub(crate) dark: bool,
     pub(crate) keeps_bar: bool,

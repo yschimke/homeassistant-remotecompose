@@ -22,8 +22,11 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
@@ -59,10 +62,22 @@ internal class PublicAddressTestContent :
           runTest {
             val session = FakeSession(null, "https://new.example.org")
             store.setExternalUrl(session.baseUrl, "https://home.example.org")
-            backgroundScope.launch { keepPublicUrl(session, store) }
+            // Started once the known address is seen, or the new one could be there before it is
+            // read.
+            val seen =
+              store
+                .externalUrl(session.baseUrl)
+                .distinctUntilChanged()
+                .withIndex()
+                .onEach { (index, _) ->
+                  if (index == 0) backgroundScope.launch { keepPublicUrl(session, store) }
+                }
+                .map { it.value }
+                .take(2)
+                .toList()
             assertEquals(
               listOf<String?>("https://home.example.org", "https://new.example.org"),
-              store.externalUrl(session.baseUrl).distinctUntilChanged().take(2).toList(),
+              seen,
             )
           }
         }

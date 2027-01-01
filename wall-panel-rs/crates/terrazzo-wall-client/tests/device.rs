@@ -5,7 +5,7 @@
     reason = "a test stops at the first request it did not expect"
 )]
 use serde_json::{Value, json};
-use terrazzo_wall_client::{Config, Event, Identity, Method, Request, Step, WallClient};
+use terrazzo_wall_client::{Config, Event, Identity, Method, Request, SetUp, Step, WallClient};
 
 const API: &str = "/api/terrazzo/wall/v1";
 
@@ -176,6 +176,24 @@ fn it_works_with_a_home_assistant_that_takes_no_reports() {
 }
 
 #[test]
+fn it_registers_later_when_home_assistant_fails_at_it() {
+    let mut home = Home::new();
+    let report = home.next();
+    home.client.handle(&report, 503, b"");
+    let poll = home.settle();
+    assert!(!poll.path.contains("panel="), "all else works meanwhile");
+    home.wait(59_999);
+    home.client
+        .handle(&poll, 200, br#"{"cursor": "1-9", "cards": {}}"#);
+    let poll = home.next();
+    assert!(poll.path.contains("/values/"), "{}", poll.path);
+    home.wait(60_000);
+    home.client
+        .handle(&poll, 200, br#"{"cursor": "1-10", "cards": {}}"#);
+    said(&home.next());
+}
+
+#[test]
 fn it_tells_what_it_shows_once_that_stays() {
     let mut home = running();
     home.client.page(true);
@@ -287,6 +305,113 @@ fn one_that_was_deleted_registers_again() {
     let mut home = running();
     home.tell(&Value::Null);
     said(&home.next());
+}
+
+/// What the answers of a Home Assistant that has chosen views for this panel have.
+fn with_own_dashboard(home: &mut Home, settings: &Value) {
+    home.tell(&json!({"cursor": "2.1", "settings": settings}));
+}
+
+#[test]
+fn it_takes_another_size_and_its_own_again() {
+    let mut home = running();
+    with_own_dashboard(&mut home, &json!({"scale": 2, "font_scale": 1.25}));
+    let mut events = core::iter::from_fn(|| home.client.event());
+    assert!(events.any(|event| event == Event::Configured));
+    assert_eq!(home.client.scales(), [2.0, 1.25]);
+    assert_eq!(home.client.set_up().scale, Some(2.0));
+    let poll = home.settle();
+    let size = "font_scale=1.25&width=400&height=240";
+    assert!(poll.path.contains(size), "{}", poll.path);
+    home.tell(&json!({"cursor": "3.1", "settings": {"scale": null, "font_scale": null}}));
+    assert_eq!(home.client.scales(), [1.0, 1.0]);
+    assert_eq!(home.client.set_up(), &SetUp::default());
+}
+
+#[test]
+fn it_fills_its_screens_with_rich_cards_when_told() {
+    let mut home = running();
+    with_own_dashboard(&mut home, &json!({"layout": "rich"}));
+    assert!(home.settle().path.contains("&layout=rich"));
+    home.wait(0);
+    home.wait(400);
+    let report = home.next();
+    assert_eq!(
+        said(&report)["layout"],
+        "rich",
+        "the app shows what is in use"
+    );
+    home.answer(&report, &json!({"panel": {"cursor": "2.2"}}));
+    // One from a newer integration is no reason to lose what it knows.
+    home.tell(&json!({"cursor": "3.1", "settings": {"layout": "huge"}}));
+    assert!(!home.settle().path.contains("&layout="));
+}
+
+#[test]
+fn it_goes_to_the_views_chosen_for_it_and_back_to_its_own() {
+    let mut home = running();
+    with_own_dashboard(&mut home, &json!({"start": "terrazzo-panel.esp32s3-0011"}));
+    let list = home.next();
+    assert_eq!(
+        list.path,
+        format!("{API}/dashboards?panel=esp32s3-0011"),
+        "its own is new in the list"
+    );
+    home.settle();
+    assert_eq!(home.screen(), "terrazzo-panel.esp32s3-0011-0");
+    home.tell(&json!({"cursor": "3.1", "settings": {"start": null}}));
+    home.settle();
+    assert_eq!(home.screen(), "home-0", "the default one");
+}
+
+#[test]
+fn somebody_elsewhere_stays_there_when_the_start_changes() {
+    let mut home = running();
+    assert!(home.client.switch_dashboard("door"));
+    home.settle();
+    with_own_dashboard(&mut home, &json!({"start": "terrazzo-panel.esp32s3-0011"}));
+    home.settle();
+    assert_eq!(home.screen(), "door-0");
+}
+
+#[test]
+fn a_dashboard_of_its_own_that_is_gone_isnt_waited_for() {
+    let mut home = running();
+    with_own_dashboard(&mut home, &json!({"start": "terrazzo-panel.esp32s3-0011"}));
+    loop {
+        let request = home.next();
+        if request.path.contains("/dashboards/terrazzo-panel.") {
+            home.client.handle(&request, 404, b"{}");
+            break;
+        }
+        let list = json!({"dashboards": [{"url_path": "home", "default": true}]});
+        home.answer(&request, &list);
+    }
+    assert_eq!(home.client.set_up().start, None);
+    home.settle();
+    assert_eq!(home.screen(), "home-0");
+}
+
+#[test]
+fn it_is_watched_for_as_long_as_it_is_told() {
+    let mut home = running();
+    assert!(!home.client.is_watched());
+    let path = format!("{API}/panels/esp32s3-0011/frame");
+    assert_eq!(home.client.frames_path(), Some(path));
+    home.tell(&json!({"cursor": "1.5", "watch": 60}));
+    assert!(home.client.is_watched());
+    assert_eq!(home.client.step(), Step::WaitMs(200));
+    assert!(home.next().path.contains("&wait=0"), "it holds no poll");
+    home.wait(59_000);
+    assert!(home.client.is_watched());
+    home.wait(1_000);
+    assert!(!home.client.is_watched());
+    assert!(home.client.posted(200, br#"{"watch": 30}"#));
+    assert!(home.client.is_watched());
+    assert!(!home.client.posted(409, b"{}"), "the whole screen again");
+    assert!(home.client.is_watched());
+    home.tell(&json!({"cursor": "1.6", "watch": 0}));
+    assert!(!home.client.is_watched());
 }
 
 /// Home Assistant answers the report, but all else fails: the panel asks less and less often.

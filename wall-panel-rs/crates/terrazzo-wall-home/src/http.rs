@@ -28,7 +28,7 @@ pub(crate) async fn exchange<S: Read + Write>(
     server: &Server,
     path: &str,
     token: Option<&str>,
-    post: Option<(&str, &str)>,
+    post: Option<(&str, &[u8])>,
 ) -> Result<Answer, Error> {
     send(stream, server, path, token, post)
         .await
@@ -95,7 +95,7 @@ async fn send<S: Write>(
     server: &Server,
     path: &str,
     token: Option<&str>,
-    post: Option<(&str, &str)>,
+    post: Option<(&str, &[u8])>,
 ) -> Result<(), S::Error> {
     let method = if post.is_some() { "POST" } else { "GET" };
     let mut whole = String::from(method);
@@ -121,8 +121,15 @@ async fn send<S: Write>(
         ));
     }
     whole.push_str("\r\n");
-    whole.push_str(post.map_or("", |(_, body)| body));
-    stream.write_all(whole.as_bytes()).await?;
+    let mut whole = whole.into_bytes();
+    let body = post.map_or(&[][..], |(_, body)| body);
+    if whole.try_reserve_exact(body.len()).is_ok() {
+        whole.extend_from_slice(body);
+        stream.write_all(&whole).await?;
+    } else {
+        stream.write_all(&whole).await?;
+        stream.write_all(body).await?;
+    }
     stream.flush().await
 }
 

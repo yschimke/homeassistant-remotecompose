@@ -764,6 +764,31 @@ class HaClient(
   suspend fun integrationManifest(domain: String): JsonObject =
     runCommand("manifest/get") { put("integration", domain) }
 
+  /** The wall panels this Home Assistant knows (`terrazzo/wall_panels`, an administrator's). */
+  val wallPanels: WallPanels =
+    object : WallPanels {
+      override fun panels(): Flow<List<WallPanel>> =
+        subscription("terrazzo/wall_panels/subscribe") {}
+          .map { wallAnswer<WallPanelList>(it).panels }
+
+      override suspend fun content(panelId: String): List<WallDashboard> =
+        wallAnswer<WallContent>(
+            runCommand("terrazzo/wall_panels/content") { put("panel_id", panelId) },
+          )
+          .dashboards
+
+      override suspend fun change(panelId: String, change: WallPanelChange) {
+        runCommand("terrazzo/wall_panels/update") {
+          put("panel_id", panelId)
+          put("settings", wallSettings(change))
+        }
+      }
+
+      override fun watch(panelId: String): Flow<WallFrame> =
+        subscription("terrazzo/wall_panels/watch", lossless = true) { put("panel_id", panelId) }
+          .map { wallAnswer<WallFrame>(it) }
+    }
+
   /** This Home Assistant user's per-card design selections, shared across their devices. */
   suspend fun terrazzoDesignSelections(): Map<String, String> =
     (runCommand("terrazzo/design_selections/get")["cards"] as? JsonObject)

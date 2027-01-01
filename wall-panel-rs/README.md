@@ -33,6 +33,7 @@ directory runs the same client against the same made-up home, but draws nothing.
 | Crate | What it is | Needs the player |
 |---|---|---|
 | [`terrazzo-wall-client`](crates/terrazzo-wall-client) | The wall display API as a state machine: which request to make next, and what an answer changes on screen. `no_std`, and does no I/O itself. | no |
+| [`terrazzo-wall-frames`](crates/terrazzo-wall-frames) | Packs what changed on the screen for the live picture in the app. `no_std`. | no |
 | [`terrazzo-wall-home`](crates/terrazzo-wall-home) | Makes those requests of a Home Assistant: signs in, and keeps the connection open. The host opens it. `no_std`. | no |
 | [`terrazzo-wall-sample`](crates/terrazzo-wall-sample) | A made-up home that answers those requests: designs, values that change, held polls, and taps that switch things. `no_std`. | no |
 | [`terrazzo-wall-memory`](crates/terrazzo-wall-memory) | Who gets the chip's small, fast memory, so that a home of any size leaves the radio its share. `no_std`. | no |
@@ -105,9 +106,10 @@ hasn't been seen on one yet: only its client on a computer, with the same TLS li
 - A design with more than 40 containers in each other isn't shown, and the status says so. Rows of
   cards in two columns take up to 35.
 - Text is in Roboto, in the sizes and weights of the `home-assistant` card style. Another size gets the
-  closest smaller one, or the player's plain font if none is near. For text at a scale of 1.5 or 2,
-  `image.sh` builds in larger sizes instead: 91 or 139 KB of flash, not 55. So do other characters than those of
-  western European languages, with a hollow box for what the plain font lacks too.
+  closest smaller one, or the player's plain font if none is near. `image.sh` builds
+  in the sizes for every scale that the app can set: 407 KB of flash, where one scale takes 55 to 139.
+  Other characters than those of western European languages get the plain font too, with a hollow box
+  for what that lacks.
 - The faces of the `rugged` and `trinitron` card styles are left out, unless built with
   `--features more-fonts`. They take 64 KB of flash. Without them, `rugged` has Roboto, and `trinitron`
   the plain font. [`make.py`](crates/terrazzo-wall-panel/fonts/make.py) makes all of them.
@@ -192,6 +194,12 @@ demo, don't take this, and the panel works as before.
 [How](../docs/architecture/wall-display-api.md#panels-home-assistant-knows).
 
 On the desktop, `--panel desk-1` does the same.
+
+In Terrazzo's app, an administrator finds the panels in the settings, under **Wall panels**: which views
+each one shows, which cards it leaves out, how large it draws, and a live picture of its screen. The
+picture is the panel's own pixels, sent while somebody looks, and it shows the finger on the glass too.
+What is set there goes before the build's `PANEL_SCALE`, `PANEL_FONT_SCALE` and `HA_DASHBOARD`, and stays
+in flash for the next start.
 
 ## Looking after a panel over the network
 

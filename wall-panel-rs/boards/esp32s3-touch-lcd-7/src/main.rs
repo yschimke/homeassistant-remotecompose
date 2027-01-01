@@ -4,6 +4,9 @@
 //! finger, so a long frame holds up neither Wi-Fi nor an answer. A tap drops the poll Home
 //! Assistant is holding, is posted, and the poll is asked again.
 //!
+//! While somebody watches the panel in Terrazzo's app, what is on its glass goes to Home Assistant as
+//! it changes, between the other requests.
+//!
 //! After a restart it shows its last pages from flash until Home Assistant answers, in the card style
 //! that was picked on it, and with the bar if that was to stay: see `keep.rs`.
 //!
@@ -21,8 +24,8 @@
 //! | `HA_DASHBOARD` | A dashboard's `url_path`. Without it, the default one. |
 //! | `PANEL_STYLE` | The card style until one is picked on the panel, such as `ev-dash`. Without it, `home-assistant`. The README says which suit a panel. |
 //! | `PANEL_KEEPS_BAR` | Set, the bar stays below the cards until its pin is tapped on the panel. |
-//! | `PANEL_SCALE` | How large to draw: `2` is twice the size, with half as much across and down, and `1.5` works too. Without it, 1. Build it with `--no-default-features --features fonts-2x` (or `fonts-1.5x`, or `fonts-1.5x-text-2x` for text at 4/3 of that), as `image.sh` does, or large text is in the plain font. |
-//! | `PANEL_FONT_SCALE` | How much larger to draw text, on top of `PANEL_SCALE`: `1.33333` with a scale of `1.5` is twice its size. Without it, 1. |
+//! | `PANEL_SCALE` | How large to draw: `2` is twice the size, with half as much across and down, and `1.5` works too. Without it, 1. Home Assistant can set another. Build it with `--no-default-features --features fonts-any`, as `image.sh` does, or large text is in the plain font. |
+//! | `PANEL_FONT_SCALE` | How much larger to draw text, on top of `PANEL_SCALE`: `1.33333` with a scale of `1.5` is twice its size. Without it, 1. Home Assistant can set another. |
 //! | `HA_IS_MADE_UP` | Set, nothing in that Home Assistant is real, so the panel takes taps from the network. |
 //! | `PANEL_DEMO` | Set, the panel shows the public demo, whatever the three before say. |
 //! | `PANEL_VERSION` | What the build calls itself. |
@@ -40,7 +43,7 @@
 //! - Names that end in `.local`, or answers in chunks, which some proxies send.
 //! - Answers over 512 KB. The screen says so.
 //! - The time of day. Nothing sets the clock, so a design that shows it is wrong.
-//! - Settings other than the card style and whether the bar stays, cameras, fonts of a design's own, and dimming.
+//! - Cameras, fonts of a design's own, and dimming.
 #![no_std]
 #![no_main]
 #![feature(asm_experimental_arch)]
@@ -172,6 +175,7 @@ async fn main(spawner: Spawner) {
             keeps_bar: picked
                 .keeps_bar
                 .unwrap_or(option_env!("PANEL_KEEPS_BAR").is_some()),
+            set_up: picked.set_up.unwrap_or_default(),
             identity: Some(identity()),
             ..Config::default()
         };

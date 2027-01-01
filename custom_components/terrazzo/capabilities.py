@@ -28,6 +28,7 @@ WALL = "v1"  # the wall display API's path version (wall_api.API)
 EDIT_APPLY = 1  # terrazzo/edit/{apply,undo}
 DESIGN_SERVER_OPEN = 1  # terrazzo/design_server/open
 CUSTOM_CARDS = 2  # terrazzo/custom_cards/build, only while the design add-on runs (2: write, writing, forget)
+WALL_PANELS = 1  # terrazzo/wall_panels/{subscribe,content,update,watch}: what each wall panel shows
 
 
 def reply(version, *, user_id, is_admin, design_server, mcp_user):
@@ -60,6 +61,7 @@ def reply(version, *, user_id, is_admin, design_server, mcp_user):
     if is_admin:
         capabilities["edit_apply"] = EDIT_APPLY
         capabilities["design_server_open"] = DESIGN_SERVER_OPEN
+        capabilities["wall_panels"] = WALL_PANELS
         if started:
             capabilities["custom_cards"] = CUSTOM_CARDS
     return {

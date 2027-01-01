@@ -52,9 +52,34 @@ class WallPanelRulesTest(unittest.TestCase):
         self.refused(409, lambda: self.panels.report('one-more', 'yuri', {}, 1))
         self.panels.report(KITCHEN, 'yuri', {}, 1)
 
+    def test_a_panel_with_chosen_views_starts_on_its_own_dashboard(self):
+        page = {'dashboard': 'home', 'view': 'rooms'}
+        self.assertTrue(self.panels.set(self.panel, {'pages': [page]}))
+        told = self.panels.answer(self.panel, '', 1)['settings']
+        self.assertEqual(f'terrazzo-panel.{KITCHEN}', told['start'])
+        self.assertNotIn('pages', told)
+        self.assertEqual('home', self.panel.settings['start'], 'the dashboard it had')
+        self.assertTrue(self.panels.set(self.panel, {'pages': []}), 'none is as if never chosen')
+        self.assertEqual('home', self.panels.answer(self.panel, '', 1)['settings']['start'])
+        self.assertNotIn('pages', self.panel.settings)
+
+    def test_sizes_have_limits(self):
+        self.assertTrue(self.panels.set(self.panel, {'scale': 2, 'font_scale': 1.25}))
+        self.assertEqual({'scale': 2.0, 'font_scale': 1.25}, self.panel.settings)
+        for bad in (0, 9, True, '2', float('nan')):
+            self.refused(400, lambda bad=bad: self.panels.set(self.panel, {'scale': bad}))
+        self.refused(400, lambda: self.panels.set(self.panel, {'hidden': [{'dashboard': 'home'}]}))
+
+    def test_cards_are_compact_or_rich(self):
+        self.assertTrue(self.panels.set(self.panel, {'layout': 'rich'}))
+        self.assertEqual('rich', self.panel.told_settings()['layout'])
+        for wrong in ('large', '', 1, True):
+            with self.assertRaises(rules.Refused):
+                self.panels.set(self.panel, {'layout': wrong})
+
     def test_settings_are_told_once_and_all_of_them(self):
         first = self.panels.answer(self.panel, '', 1)
-        self.assertEqual(dict.fromkeys(rules.SETTINGS), first['settings'])
+        self.assertEqual(dict.fromkeys(rules.SETTINGS.keys() - set(rules.COMPOSED)), first['settings'])
         since = first['cursor']
         self.assertFalse(self.panels.has_news(self.panel, since, 1))
         self.assertTrue(self.panels.set(self.panel, {'style': 'braun'}))

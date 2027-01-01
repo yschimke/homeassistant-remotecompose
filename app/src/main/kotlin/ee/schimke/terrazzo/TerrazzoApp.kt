@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -427,17 +428,29 @@ private fun AuthenticatedShell(
           )
         }
       AppScreen.Settings -> {
+        val wallPanels by
+          produceState<ee.schimke.ha.client.WallPanels?>(null, session) {
+            value = session.terrazzo?.wallPanels()
+          }
         val wearReady by graph.wearSyncManager.wearableAvailable.collectAsStateWithLifecycle()
         SettingsScreen(
           session = session,
           onBack = navigateBack,
           onManageDashboards = manageDashboards,
+          onWallPanels = wallPanels?.let { { navigateTo(AppScreen.WallPanels) } },
           onOpenLogs = { navigateTo(AppScreen.Logs) },
           onOpenSyncDiagnostics =
             if (wearReady) {
               { navigateTo(AppScreen.SyncDiagnostics) }
             } else null,
         )
+      }
+      AppScreen.WallPanels -> {
+        val wallPanels by
+          produceState<ee.schimke.ha.client.WallPanels?>(null, session) {
+            value = session.terrazzo?.wallPanels()
+          }
+        ee.schimke.terrazzo.shared.WallPanelsScreen(wallPanels, onBack = navigateBack)
       }
       AppScreen.Widgets -> WidgetsScreen(onBack = navigateBack)
       AppScreen.SyncDiagnostics -> {

@@ -72,6 +72,7 @@ from . import (
     preview_data,
     push,
     wall,
+    wall_manage,
     wall_panel_device,
     wall_panels,
     web_origins,
@@ -209,6 +210,7 @@ async def async_setup_entry(hass, entry):
         state["wall_panels"] = await wall_panels.WallPanels.async_load(hass)
         wall_panels.async_register(hass)
         wall_panel_device.async_register(hass)
+        wall_manage.async_register(hass)
     # A dashboard's current values by a short-lived link, for an agent to draw (preview_data.py).
     if not state.get("preview_data"):
         preview_data.async_register(hass)

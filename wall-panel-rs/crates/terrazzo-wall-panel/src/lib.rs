@@ -38,7 +38,7 @@ use rc_player::{
     TouchEvent, TouchPhase,
 };
 use terrazzo_wall_client::{
-    Config, Event, Method, Request, Saver, Step, Value, WallClient, known_style,
+    Config, Event, Method, Request, Saver, SetUp, Step, Value, WallClient, known_style,
 };
 
 use ahead::Ahead;
@@ -147,6 +147,8 @@ pub struct WallPanel<C> {
     picked: Option<&'static str>,
     /// The same of whether the bar stays.
     picked_bar: Option<bool>,
+    /// What Home Assistant has set since, for the host to keep.
+    set_up: Option<SetUp>,
     /// What is wrong, the first that isn't empty: with the host, with the design, or what the
     /// client says.
     host: String,
@@ -202,6 +204,7 @@ impl<C: PanelColor> WallPanel<C> {
             picker: None,
             picked: None,
             picked_bar: None,
+            set_up: None,
             host: String::new(),
             problem: String::new(),
             trouble: String::new(),
@@ -314,6 +317,23 @@ impl<C: PanelColor> WallPanel<C> {
         self.picked_bar.take()
     }
 
+    /// What Home Assistant has set for this panel, once after it changed: keep it for the next start's
+    /// [`Config::set_up`].
+    pub fn set_up(&mut self) -> Option<SetUp> {
+        self.set_up.take()
+    }
+
+    /// How many pixels a dp is now, and how much larger text is than a design's own. Home Assistant can
+    /// change both, and [`PanelFonts::for_scale`] has the fonts for them.
+    pub fn scales(&self) -> [f32; 2] {
+        [self.scale, self.font_scale]
+    }
+
+    /// Takes the answer to a posted frame. See [`WallClient::posted`].
+    pub fn posted(&mut self, status: u16, body: &[u8]) -> bool {
+        self.client.posted(status, body)
+    }
+
     /// The document's size in pixels: the screen's, without a bar that stays.
     fn document_size(&self) -> Size {
         if !self.client.keeps_bar() {
@@ -344,8 +364,13 @@ impl<C: PanelColor> WallPanel<C> {
         self.take_events();
     }
 
-    /// Takes the card style and the bar as Home Assistant has set them, for the host to keep too.
+    /// Takes the card style, the bar and the size as Home Assistant has set them, for the host to keep
+    /// too.
     fn configure(&mut self) {
+        self.set_up = Some(self.client.set_up().clone());
+        // What is on the screen was laid out for the last size: it goes on as it is, a little off, until
+        // the new designs are here.
+        [self.scale, self.font_scale] = self.client.scales();
         self.picked = known_style(self.client.style().as_bytes()).or(self.picked);
         let keeps_bar = self.client.keeps_bar();
         self.picked_bar = Some(keeps_bar);
@@ -716,6 +741,7 @@ impl<C: PanelColor> WallPanel<C> {
             match event {
                 Event::Set { name, value } => values.push((name, value)),
                 Event::Show { design, .. } => self.show(&design, core::mem::take(&mut values)),
+                Event::Nothing => self.clear(),
                 Event::Picture => self.has_pictures = true,
                 Event::Configured => self.configure(),
                 Event::Status(status) => self.set_line(|panel| panel.trouble = status),
@@ -728,16 +754,23 @@ impl<C: PanelColor> WallPanel<C> {
         self.set_line(|_| {});
     }
 
-    fn show(&mut self, sha: &str, values: Vec<(String, Value)>) {
+    /// Takes the document off the screen.
+    fn clear(&mut self) {
         // A finger still down was on what goes.
         if matches!(self.hold, Hold::Maybe(..)) {
             self.hold = Hold::No;
         }
-        // The old one goes first: there may not be room for both.
         self.playing = None;
         self.is_stale = true;
         self.turned = None;
         self.since_turn = SinceTurn::Drawn;
+        self.problem.clear();
+        self.overlay.design_changed();
+    }
+
+    fn show(&mut self, sha: &str, values: Vec<(String, Value)>) {
+        // The old one goes first: there may not be room for both.
+        self.clear();
         let size = self.document_size();
         let problem = if let Some((mut ready, new)) = self.take_ahead(sha, &values) {
             ready.slots.push(&mut ready.live, new);
@@ -755,7 +788,6 @@ impl<C: PanelColor> WallPanel<C> {
                 Err(problem) => problem,
             }
         };
-        self.overlay.design_changed();
         // Neither is drawn ahead.
         self.is_stale |= self.overlay.is_out() || self.picker.is_some();
         self.set_line(|panel| panel.problem = problem);

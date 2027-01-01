@@ -228,17 +228,19 @@ fn a_style_without_a_pack_gets_a_close_one_or_the_plain_font() {
     };
     looks_like((14, 400), (13, 400));
     looks_like((16, 400), (15, 400));
-    looks_like((24, 500), (22, 500));
+    looks_like((23, 500), (22, 500));
     looks_like((28, 300), (28, 400));
-    // The status line.
-    looks_like((18, 400), (17, 500));
+    // The status line. At 1.5, cards have its own size.
+    if !cfg!(feature = "fonts-1.5x") {
+        looks_like((18, 400), (17, 500));
+    }
 
     // Too small or too large for any, and a family that lines its characters up.
     let mono = FontSpec {
         family: Family::Monospace,
         ..spec(20, 400)
     };
-    for asked in [spec(8, 400), spec(48, 400), mono] {
+    for asked in [spec(8, 400), spec(76, 400), mono] {
         if cfg!(feature = "more-fonts") && asked.family == Family::Monospace {
             continue;
         }

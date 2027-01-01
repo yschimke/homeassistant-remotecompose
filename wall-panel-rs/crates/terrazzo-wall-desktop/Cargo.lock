@@ -580,11 +580,16 @@ dependencies = [
  "rc-player",
  "serde_json",
  "terrazzo-wall-client",
+ "terrazzo-wall-frames",
  "terrazzo-wall-home",
  "terrazzo-wall-panel",
  "terrazzo-wall-sample",
  "ureq",
 ]
+
+[[package]]
+name = "terrazzo-wall-frames"
+version = "0.1.0"
 
 [[package]]
 name = "terrazzo-wall-home"

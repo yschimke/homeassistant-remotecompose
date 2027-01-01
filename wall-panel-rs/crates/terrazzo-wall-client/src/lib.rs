@@ -29,13 +29,16 @@ use panel::{Reports, Visit};
 use pictures::{Key, Pictures};
 pub use saved::{Save, Saver, fitting};
 use saved::{Saved, SavedScreen};
-pub use styles::{Kept, RECOMMENDED, STYLES, known_style};
+pub use styles::{Kept, RECOMMENDED, STYLES, SetUp, known_style};
 
 use api::{Action, ActionAnswer, CardAnswer, Dashboards, Held, HeldAnswer, Layout, Told, Values};
 
 const API: &str = "/api/terrazzo/wall/v1";
 /// `wait: 0` polls this often.
 const TIMER_MS: u32 = 30_000;
+/// How long after a poll the next one is while somebody watches the screen from afar. None is held
+/// then, so that the same connection has room for the screen.
+const WATCHED_MS: u32 = 200;
 const FIRST_BACKOFF_MS: u32 = 2_500;
 const MAX_BACKOFF_MS: u32 = 60_000;
 const SHORT_TIMEOUT_MS: u32 = 15_000;
@@ -89,7 +92,7 @@ pub struct Config {
     pub font_scale: f32,
     /// How cards are laid out on a screen: [`COMPACT`], or [`RICH`], which fills screens with large cards
     /// (a thermostat's dial with its buttons, a sensor's graph). A dashboard, view, section or card that
-    /// chooses its own (`terrazzo_layout`) keeps it.
+    /// chooses its own (`terrazzo_layout`) keeps it. Read it with [`layout`](Self::layout).
     pub layout: String,
     /// The panel's bar stays below the cards, so that designs are [`BAR_DP`] lower than the screen.
     pub keeps_bar: bool,
@@ -97,6 +100,8 @@ pub struct Config {
     pub profile: String,
     /// The most memory designs may take. Those not on the view in use go first.
     pub design_bytes: usize,
+    /// What Home Assistant had set before this start. It goes before what is above.
+    pub set_up: SetUp,
     /// Who the panel is to Home Assistant, which can then set it up and have it show things. `None`:
     /// it doesn't say.
     pub identity: Option<Identity>,
@@ -119,6 +124,7 @@ impl Default for Config {
             keeps_bar: false,
             profile: "androidx".into(),
             design_bytes: 1024 * 1024,
+            set_up: SetUp::default(),
             identity: None,
         }
     }
@@ -127,12 +133,24 @@ impl Default for Config {
 impl Config {
     /// How many pixels a dp is.
     pub fn scale(&self) -> f32 {
-        factor(self.scale)
+        factor(self.set_up.scale.unwrap_or(self.scale))
     }
 
     /// How much larger text is than a design's own.
     pub fn font_scale(&self) -> f32 {
-        factor(self.font_scale)
+        factor(self.set_up.font_scale.unwrap_or(self.font_scale))
+    }
+
+    /// How cards are laid out on a screen. One that this build doesn't know counts as not set.
+    pub fn layout(&self) -> &str {
+        let set = self.set_up.layout.as_deref();
+        set.filter(|layout| [COMPACT, RICH].contains(layout))
+            .unwrap_or(&self.layout)
+    }
+
+    /// The dashboard to start on, or `default`.
+    fn start(&self) -> &str {
+        self.set_up.start.as_deref().unwrap_or(&self.dashboard)
     }
 
     /// The size of each design's canvas in whole dp: the screen's, without the bar if it stays.
@@ -262,6 +280,8 @@ pub enum Event {
         /// The design's sha.
         design: String,
     },
+    /// The view has no screens now, or all are hidden: what is on goes.
+    Nothing,
     /// [`WallClient::picture`] has another picture for the document on screen.
     Picture,
     /// Home Assistant set the card style, or whether the bar stays: [`WallClient::style`] and
@@ -355,6 +375,8 @@ pub struct WallClient {
     reports: Reports,
     /// What Home Assistant has the panel show for a while.
     visit: Option<Visit>,
+    /// Until when somebody watches the screen from afar.
+    watched_until_ms: u64,
 }
 
 impl WallClient {
@@ -390,6 +412,7 @@ impl WallClient {
             status: String::new(),
             pictures: Pictures::default(),
             now_ms: 0,
+            watched_until_ms: 0,
             is_saved: false,
             first: String::new(),
             start,
@@ -519,7 +542,7 @@ impl WallClient {
     /// What decides which screens there are, and how they look.
     fn asked(&self, home: &str) -> String {
         let c = &self.config;
-        let what = self.values_query(&c.dashboard, self.start, "", 0);
+        let what = self.values_query(c.start(), self.start, "", 0);
         format!("{home}{what}")
     }
 
@@ -537,11 +560,11 @@ impl WallClient {
             return Step::Request(self.report());
         }
         if self.dashboards.is_empty() {
-            return self.get(
-                Kind::Dashboards,
-                format!("{API}/dashboards"),
-                SHORT_TIMEOUT_MS,
-            );
+            let mut path = format!("{API}/dashboards");
+            if let Some(who) = self.config.identity.as_ref().filter(|_| self.is_known()) {
+                path.push_str(&format!("?panel={}", encode(&who.id)));
+            }
+            return self.get(Kind::Dashboards, path, SHORT_TIMEOUT_MS);
         }
         if self.relayout {
             let path = format!("{API}/dashboards/{}", encode(&self.dashboard));
@@ -561,9 +584,14 @@ impl WallClient {
             return picture;
         }
         if core::mem::take(&mut self.paused) {
-            return Step::WaitMs(TIMER_MS);
+            if self.is_watched() {
+                return Step::WaitMs(WATCHED_MS);
+            }
+            if self.config.wait_s == 0 {
+                return Step::WaitMs(TIMER_MS);
+            }
         }
-        let wait = if self.cursor.is_empty() {
+        let wait = if self.cursor.is_empty() || self.is_watched() {
             0
         } else {
             self.config.wait_s
@@ -605,6 +633,9 @@ impl WallClient {
                 self.pictures.take(key, address, self.now_ms, None);
             }
             let reason = http_reason(status, body);
+            if matches!(request.kind, Kind::Layout) && status == 404 && self.leave_lost_start() {
+                return;
+            }
             if let Kind::Design(sha) = &request.kind {
                 self.failed.push(sha.clone());
                 return self.say(format!("design {}: {reason}", short(sha)));
@@ -730,6 +761,17 @@ impl WallClient {
         let name = STYLES.iter().find(|(id, _)| *id == style);
         self.say(name.map_or(style, |(_, name)| name).into());
         true
+    }
+
+    /// How many pixels a dp is now, and how much larger text is than a design's own.
+    pub fn scales(&self) -> [f32; 2] {
+        [self.config.scale(), self.config.font_scale()]
+    }
+
+    /// What Home Assistant has set that the next start needs: keep it for its
+    /// [`Config::set_up`].
+    pub fn set_up(&self) -> &SetUp {
+        &self.config.set_up
     }
 
     /// Whether the panel's bar stays on the screen.
@@ -996,8 +1038,8 @@ impl WallClient {
             encode(&c.profile)
         ));
         // Left out as what every integration does without it, so that saved screens stay good.
-        if c.layout != COMPACT {
-            path.push_str(&format!("&layout={}", encode(&c.layout)));
+        if c.layout() != COMPACT {
+            path.push_str(&format!("&layout={}", encode(c.layout())));
         }
         path
     }
@@ -1022,13 +1064,14 @@ impl WallClient {
             serde_json::from_slice(body).map_err(|_| "the dashboard list isn't JSON")?;
         let list = list.dashboards;
         if self.dashboard.is_empty() {
-            let wanted = if self.config.dashboard == "default" {
+            let start = self.config.start();
+            let wanted = if start == "default" {
                 list.iter()
                     .find(|d| d.default)
                     .or(list.first())
                     .map(|d| d.url_path.clone())
             } else {
-                Some(self.config.dashboard.clone())
+                Some(start.into())
             };
             self.dashboard = wanted.ok_or("this user can see no dashboards")?;
             self.first.clone_from(&self.dashboard);
@@ -1077,7 +1120,7 @@ impl WallClient {
             self.relayout = true;
         }
         self.is_saved = false;
-        self.paused = self.config.wait_s == 0;
+        self.paused = true;
         let was_whole = self.cursor.is_empty();
         self.cursor = answer.cursor;
         let panel = answer.panel;
@@ -1106,6 +1149,9 @@ impl WallClient {
         }
         self.drop_designs();
         let Some(now) = self.screens.get(self.current) else {
+            if is_listed {
+                self.events.push_back(Event::Nothing);
+            }
             self.say("this view has nothing to show".into());
             return Ok(panel);
         };
@@ -1163,6 +1209,9 @@ impl WallClient {
             return;
         };
         if now.hidden {
+            // What was on may be one of them, and no longer true.
+            self.shown.clear();
+            self.events.push_back(Event::Nothing);
             return self.say("every card is hidden by its conditions".into());
         }
         if !now.error.is_empty() {

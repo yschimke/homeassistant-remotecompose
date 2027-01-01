@@ -23,12 +23,13 @@ bench = false
 bench = ["terrazzo-wall-panel/bench", "rc-device/timing"]
 # The fonts of the rugged and trinitron card styles too.
 more-fonts = ["terrazzo-wall-panel/more-fonts"]
-# Roboto for a PANEL_SCALE. `image.sh` picks the one, so that the others take no flash.
+# Roboto for a PANEL_SCALE, or for any, as Home Assistant can set another: `image.sh` takes those.
 default = ["fonts-1x"]
 fonts-1x = ["terrazzo-wall-panel/fonts-1x"]
 "fonts-1.5x" = ["terrazzo-wall-panel/fonts-1.5x"]
 fonts-2x = ["terrazzo-wall-panel/fonts-2x"]
 "fonts-1.5x-text-2x" = ["terrazzo-wall-panel/fonts-1.5x-text-2x"]
+fonts-any = ["terrazzo-wall-panel/fonts-any"]
 # Times a list of cases once, when the first screen is on, for `simulator/bench.py`.
 bench-at-start = ["bench", "dep:terrazzo-wall-cases"]
 # Runs the program from PSRAM, which is faster than flash. It takes as much PSRAM as the program is large.
@@ -39,6 +40,7 @@ draw-on-demand = []
 [dependencies]
 terrazzo-wall-cases = { path = "../../crates/terrazzo-wall-cases", optional = true }
 terrazzo-wall-client = { path = "../../crates/terrazzo-wall-client" }
+terrazzo-wall-frames = { path = "../../crates/terrazzo-wall-frames" }
 terrazzo-wall-home = { path = "../../crates/terrazzo-wall-home" }
 terrazzo-wall-memory = { path = "../../crates/terrazzo-wall-memory" }
 terrazzo-wall-panel = { path = "../../crates/terrazzo-wall-panel", default-features = false }
