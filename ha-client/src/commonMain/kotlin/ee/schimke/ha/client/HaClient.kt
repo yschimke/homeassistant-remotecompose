@@ -163,7 +163,7 @@ class HaClient(
   }
   private val httpClient = engine.orFactory(httpClients).create { install(WebSockets) }
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-  private val idMutex = Mutex()
+  // The next command's id. Only [sendCommand] takes one, holding [sessionMutex].
   private var nextId = 1
 
   // In-flight one-shot commands, each tagged with the socket that issued
@@ -611,27 +611,18 @@ class HaClient(
    * session's lifetime or not at all.
    */
   suspend fun subscribeEvents(eventType: String): SharedFlow<JsonObject> {
-    val s = session ?: error("Not connected — call connect() first")
-    val id = idMutex.withLock { nextId++ }
+    val s = session ?: throw CommandNotSentException("Not connected — call connect() first")
     val flow =
       MutableSharedFlow<JsonObject>(
         extraBufferCapacity = 64,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
       )
-    subscriptionsMutex.withLock { subscriptions[id] = Subscription(s) { flow.tryEmit(it) } }
     val deferred = CompletableDeferred<JsonObject>()
-    pendingMutex.withLock { pending[id] = Pending(s, deferred) }
-    val msg = buildJsonObject {
-      put("id", id)
-      put("type", "subscribe_events")
-      put("event_type", eventType)
-    }
-    try {
-      sessionMutex.withLock {
-        val live = session ?: error("Not connected — socket closed before subscribe")
-        if (live !== s) error("Connection replaced before subscribe")
-        live.send(json.encodeToString(JsonObject.serializer(), msg))
+    val id =
+      sendCommand(s, "subscribe_events", deferred, deliver = { flow.tryEmit(it) }) {
+        put("event_type", eventType)
       }
+    try {
       val resp = deferred.awaitAnswer("subscribe_events", commandTimeoutMillis)
       val success = resp["success"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
       if (!success) {
@@ -878,7 +869,6 @@ class HaClient(
     extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
   ): Flow<JsonObject> = flow {
     val s = session ?: throw CommandNotSentException("Not connected — call connect() first")
-    val id = idMutex.withLock { nextId++ }
     // State snapshots (an edit session) only need the latest; a stream of distinct messages (push
     // notifications, where a clear must follow its post) needs every one, in order, however slowly
     // it is collected.
@@ -886,27 +876,16 @@ class HaClient(
       MutableSharedFlow<JsonObject>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val queue = Channel<JsonObject>(Channel.UNLIMITED)
     val events: Flow<JsonObject> = if (lossless) queue.receiveAsFlow() else latest
-    subscriptionsMutex.withLock {
-      subscriptions[id] =
-        Subscription(s) { event -> if (lossless) queue.trySend(event) else latest.tryEmit(event) }
-    }
     val deferred = CompletableDeferred<JsonObject>()
-    pendingMutex.withLock { pending[id] = Pending(s, deferred) }
+    val id =
+      sendCommand(
+        s,
+        type,
+        deferred,
+        deliver = { event -> if (lossless) queue.trySend(event) else latest.tryEmit(event) },
+        extra,
+      )
     try {
-      sessionMutex.withLock {
-        val live = session ?: throw CommandNotSentException("Not connected (cmd=$type)")
-        if (live !== s) throw CommandNotSentException("Connection replaced before send (cmd=$type)")
-        live.send(
-          json.encodeToString(
-            JsonObject.serializer(),
-            buildJsonObject {
-              put("id", id)
-              put("type", type)
-              extra()
-            },
-          ),
-        )
-      }
       val ack = deferred.awaitAnswer(type, commandTimeoutMillis)
       if (ack["success"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() == false) {
         val error = ack["error"] as? JsonObject
@@ -1861,36 +1840,55 @@ class HaClient(
     return response["result"]?.jsonArray ?: JsonArray(emptyList())
   }
 
+  /**
+   * Sends a command on [s] and returns its id, under which [deferred] gets its answer and [deliver]
+   * its events. Home Assistant refuses an id that isn't above the last one it read, so an id is
+   * taken in the same step as its message is sent: taken sooner, two commands sent together could
+   * pass each other, and the later one failed.
+   *
+   * Holding [sessionMutex] also keeps a cancelled sender from leaving half a frame in another's
+   * way, and a reconnect from swapping the socket mid-write.
+   */
+  private suspend fun sendCommand(
+    s: DefaultWebSocketSession,
+    type: String,
+    deferred: CompletableDeferred<JsonObject>,
+    deliver: ((JsonObject) -> Unit)? = null,
+    extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
+  ): Int = sessionMutex.withLock {
+    val live =
+      session
+        ?: throw CommandNotSentException("Not connected — socket closed before send (cmd=$type)")
+    if (live !== s) throw CommandNotSentException("Connection replaced before send (cmd=$type)")
+    val id = nextId++
+    try {
+      deliver?.let { subscriptionsMutex.withLock { subscriptions[id] = Subscription(s, it) } }
+      pendingMutex.withLock { pending[id] = Pending(s, deferred) }
+      val message = buildJsonObject {
+        put("id", id)
+        put("type", type)
+        extra()
+      }
+      live.send(json.encodeToString(JsonObject.serializer(), message))
+    } catch (t: Throwable) {
+      withContext(NonCancellable) {
+        pendingMutex.withLock { pending.remove(id) }
+        subscriptionsMutex.withLock { subscriptions.remove(id) }
+      }
+      throw t
+    }
+    id
+  }
+
   private suspend fun awaitCommand(
     type: String,
     timeoutMillis: Long = commandTimeoutMillis,
     extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
   ): JsonObject {
     val s = session ?: throw CommandNotSentException("Not connected — call connect() first")
-    val id = idMutex.withLock { nextId++ }
     val deferred = CompletableDeferred<JsonObject>()
-    pendingMutex.withLock { pending[id] = Pending(s, deferred) }
-    val msg = buildJsonObject {
-      put("id", id)
-      put("type", type)
-      extra()
-    }
+    val id = sendCommand(s, type, deferred, extra = extra)
     try {
-      // Serialise WebSocket writes: Ktor's send is a suspend over a single
-      // outgoing channel, but cancelling one sender mid-encode while
-      // another tries to send produces interleaved/corrupted frames the
-      // server will close on. Holding [sessionMutex] also pins the
-      // current socket across the write so a reconnect can't swap it
-      // out under us.
-      sessionMutex.withLock {
-        val live =
-          session
-            ?: throw CommandNotSentException(
-              "Not connected — socket closed before send (cmd=$type)",
-            )
-        if (live !== s) throw CommandNotSentException("Connection replaced before send (cmd=$type)")
-        live.send(json.encodeToString(JsonObject.serializer(), msg))
-      }
       val resp = deferred.awaitAnswer(type, timeoutMillis)
       val success = resp["success"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
       if (!success) {
