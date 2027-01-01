@@ -724,6 +724,31 @@ class RichLayoutTest(PanelTest):
         self.poll()
         self.assertEqual('gauge', self.sized()[0]['cards'][0]['type'])
 
+    def test_so_is_one_that_had_only_its_name_at_first(self):
+        self.show({'type': 'tile', 'entity': 'sensor.late'})
+        self.hass.states['sensor.late'] = state('sensor.late', 'unavailable', friendly_name='Late')
+        self.poll()
+        self.assertEqual('tile', self.sized()[0]['cards'][0]['type'])
+        self.hass.states['sensor.late'] = state('sensor.late', '40', friendly_name='Late', unit_of_measurement='%')
+        wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'sensor.late'}))
+        self.poll()
+        self.assertEqual('gauge', self.sized()[0]['cards'][0]['type'])
+
+    def test_a_finger_is_looked_up_where_the_cards_were_drawn(self):
+        for name in 'abcd':
+            self.hass.states[f'light.{name}'] = state(f'light.{name}', 'on', friendly_name=name)
+        self.show(*({'type': 'tile', 'entity': f'light.{name}'} for name in 'abcd'))
+        ask, held = wall._ask_resolve, {'x': 20, 'y': 90, 'width': 533, 'font_scale': 4 / 3}
+
+        async def older(*sent):
+            return (404, None) if wall.wall_api.has_sizes(sent[-1]) else await ask(*sent)
+        screen = self.poll()['screens'][0]
+        self.assertEqual('terrazzo-details.light.a', self.hold(held, screen))
+        self.hass.data.clear()
+        with mock.patch.object(wall, '_ask_resolve', older):
+            self.assertEqual([screen], self.poll()['screens'])
+        self.assertEqual('terrazzo-details.light.c', self.hold(held, screen))
+
     def test_a_server_from_before_sizes_gets_the_cards_as_they_come(self):
         ask = wall._ask_resolve
 

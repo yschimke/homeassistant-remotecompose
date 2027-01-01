@@ -456,6 +456,21 @@ async def _resolve(hass, user, server, card, look, history=None):
     return sha, exact, wall_api.unmask(values, words)
 
 
+async def _resolve_sized(hass, user, server, card, look, history=None):
+    """[_resolve] of [card], and whether the cards in it that have a size got it: a server from before
+    cards had one draws them as tall as they come."""
+    if not wall_api.has_sizes(card):
+        return True, await _resolve(hass, user, server, card, look, history)
+    try:
+        found = await _resolve(hass, user, server, card, look, history)
+        if found[1]:
+            return True, found
+    except wall_api.WallError as failure:
+        if failure.status != 404:
+            raise
+    return False, await _resolve(hass, user, server, wall_api.without_sizes(card), look, history)
+
+
 def _sent_states(hass, user, card):
     states = {
         entity: {"state": state.state, "attributes": dict(state.attributes)}
@@ -543,10 +558,6 @@ async def _post_resolve(hass, server, card, states, look, history=None):
         if background := look[5]:
             body["player"]["colors"] = wall_api.card_colors(background, dark)
     status, match = await _ask_resolve(hass, server, body, own, named, card)
-    if wall_api.has_sizes(card) and (status == 404 or (status == 200 and not (match or {}).get("exact"))):
-        # A server from before cards had a size: they are as tall as they come.
-        card = wall_api.without_sizes(card)
-        status, match = await _ask_resolve(hass, server, body, own, named, card)
     if status == 409 and own and isinstance(match, dict):
         # The add-on, which hasn't these designs yet.
         own = await _with_blobs(hass, own, match.get("missing") or [])
@@ -684,6 +695,8 @@ class Hub:
         # Card id → the card with its longest texts so far, for the room it takes, and when they
         # were last rendered. Never a shorter one, so that the screens don't come and go.
         self.sized = {}
+        # The screens whose cards a design server drew without their sizes (_resolve_sized).
+        self.unsized = set()
         # The cards with the rich layout, and what is known of the entities that decide how they are
         # drawn: a sensor says its unit only once its integration has started.
         self.rich = wall_api.rich_cards(config, look[6] if len(look) > 6 else None)
@@ -709,11 +722,16 @@ class Hub:
         self.dirty.add(cid)
 
     def _learn(self):
-        """Looks for what wasn't known of an entity. Whether there is news."""
-        unknown = [entity for entity, known in self.facts.items() if known is None]
-        found = {entity: self.find_facts(entity) for entity in unknown} if self.find_facts else {}
+        """Looks for what isn't known yet of an entity. Whether there is news. One that turned out to be
+        neither may only have been unavailable, with no unit, so it is looked at again; one known as a
+        percentage or measured stays so, however it is now, so that the screens don't come and go."""
+        if not self.find_facts:
+            return False
+        unsure = [entity for entity, known in self.facts.items() if known in (None, "other")]
+        found = {entity: self.find_facts(entity) for entity in unsure}
+        is_news = any(found[entity] not in (None, "other") for entity in unsure)
         self.facts.update(found)
-        return any(found.values())
+        return is_news
 
     def _pack(self):
         """Pack each view into screens for the player's height, with what's known of which cards
@@ -928,7 +946,10 @@ class Hub:
                         card = wall_api.panel_card(card, self.look[3], self.look[4])
                     history = await self._history(hass, cid, card)
                     card = wall_api.without_bare_graphs(card, history)
-                    sha, exact, values = await _resolve(hass, self.user, server, card, look, history)
+                    is_sized, (sha, exact, values) = await _resolve_sized(
+                        hass, self.user, server, card, look, history
+                    )
+                    (self.unsized.discard if is_sized else self.unsized.add)(cid)
                 except wall_api.WallError as failure:
                     if failure.status == 404 and wall_api.screen_size(cid) > 1:
                         unstacked.append(cid)  # Packed again once every resolve is done.
@@ -1060,6 +1081,13 @@ class Wall:
         hub.used = now
         return hub
 
+    def is_unsized(self, user, url_path, cid):
+        """Whether the cards of screen [cid] were drawn without their sizes."""
+        return any(
+            cid in hub.unsized and hub.url_path == url_path and hub.user.id == user.id
+            for hub in self.hubs.values()
+        )
+
     def drawn_config(self, user, url_path, config, at):
         """[config] with the sizes its own designs have on the screen that is touched [at], which is
         only known by its width and font scale: from the hub that draws it."""
@@ -1141,12 +1169,16 @@ class WallCardView(HomeAssistantView):
             look = _look(request)
             # A settings theme's preview is drawn in that theme, as /values draws it.
             theme, card = wall_api.theme_of(_rendered(self.hass, request["hass_user"], card)[0])
-            sha, exact, values = await _resolve(
+            drawn = wall_api.panel_card(card, look[3], look[4]) if look[3] is not None else card
+            if theme is not None:
+                look = theme + look[2:]
+            _, (sha, exact, values) = await _resolve_sized(
                 self.hass,
                 request["hass_user"],
                 server,
-                wall_api.panel_card(card, look[3], look[4]) if look[3] is not None else card,
-                look if theme is None else theme + look[2:],
+                # No history is read here.
+                wall_api.without_bare_graphs(drawn, None),
+                wall_api.rich_look(look) if wall_api.is_rich(card_id) else look,
             )
         except wall_api.WallError as failure:
             return _error(failure)
@@ -1392,6 +1424,8 @@ class WallDetailsView(HomeAssistantView):
         try:
             card = wall_api.find_card(_wall(self.hass).drawn_config(user, key, config, at), card_id)
             at = wall_api.touched_on(card_id, at)
+            if _wall(self.hass).is_unsized(user, key, card_id):
+                card = wall_api.without_sizes(card)
             card = _shown(self.hass, user, card)
         except wall_api.WallError as failure:
             return _error(failure)
