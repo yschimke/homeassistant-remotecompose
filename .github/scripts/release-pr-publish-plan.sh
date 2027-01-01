@@ -16,15 +16,13 @@
 # Informational only. A plan that cannot run (Central unreachable, a script error) is reported in
 # the comment and never fails the job: the release itself recomputes the plan and is unaffected.
 #
-# It says so when the release will upload nothing after all: because the PR has the `skip-maven`
-# label (`maven-publish-comment.yml` runs this again when the label changes), or because the
-# repository variable MAVEN_CENTRAL_PUBLISH isn't 'true'.
+# The release uploads any of it only when the PR has the `publish-maven` label, and the comment says
+# which it is. `maven-publish-comment.yml` runs this again when the label changes.
 #
 # Env:
 #   GH_TOKEN, GITHUB_REPOSITORY  as in any workflow step
 #   RP_PR                        release-please-action's `pr` output (JSON), if it touched the PR;
 #                                otherwise the open release PR is looked up by its branch
-#   MAVEN_CENTRAL_PUBLISH        the repository variable of that name; not set at all means 'true'
 #   DRY_RUN=1                    print the comment instead of posting it; PR_HEAD=<ref> then names
 #                                the commit to plan instead of looking one up, and PR_LABELS the
 #                                PR's labels, one a line
@@ -32,7 +30,7 @@ set -uo pipefail
 
 MARKER='<!-- maven-publish-plan -->'
 BOM=ha-bom
-SKIP_LABEL=skip-maven
+LABEL=publish-maven
 REPO="${GITHUB_REPOSITORY:-}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 work="$(mktemp -d)"
@@ -119,26 +117,19 @@ else
   labels="$(gh api "repos/${REPO}/issues/${number}/labels?per_page=100" --jq '.[].name')" ||
     { echo "::warning::could not read the labels of #${number}"; exit 0; }
 fi
-skipped=""
-if grep -qxF "${SKIP_LABEL}" <<< "${labels}"; then
-  skipped="**Nothing** will be uploaded: this PR has the \`${SKIP_LABEL}\` label. Remove it before merging to upload what is listed here; otherwise the next release without it does."
-elif [[ "${MAVEN_CENTRAL_PUBLISH-true}" != true ]]; then
-  skipped="**Nothing** will be uploaded: the repository variable \`MAVEN_CENTRAL_PUBLISH\` isn't \`true\`. The first release after it is uploads what is listed here."
-fi
-
 {
   echo "${MARKER}"
   echo "### Maven Central"
   echo
   if [[ "${status}" -ne 0 || "${count}" -gt 0 ]]; then
-    if [[ -n "${skipped}" ]]; then
-      echo "${skipped}"
-      echo
-      echo "Without that: ${summary}"
-    else
+    if grep -qxF "${LABEL}" <<< "${labels}"; then
       echo "${summary}"
       echo
-      echo "To release without uploading any of this, add the \`${SKIP_LABEL}\` label to this PR before merging it. The next release then uploads what this one left out."
+      echo "This PR has the \`${LABEL}\` label, so merging it uploads them. An upload can't be undone: remove the label before merging to release without it."
+    else
+      echo "**Nothing** will be uploaded: this PR doesn't have the \`${LABEL}\` label. Add it before merging to upload what is listed here; otherwise it waits for the next release that has the label."
+      echo
+      echo "With the label: ${summary}"
     fi
   else
     echo "${summary}"
@@ -167,7 +158,7 @@ fi
     echo "</details>"
     echo
   fi
-  echo "_From \`.github/scripts/maven-publish-plan.sh\` on \`${sha}\`, against the versions in the newest BOM on Maven Central. The release recomputes it; this comment updates whenever the release PR or its \`${SKIP_LABEL}\` label does._"
+  echo "_From \`.github/scripts/maven-publish-plan.sh\` on \`${sha}\`, against the versions in the newest BOM on Maven Central. The release recomputes it; this comment updates whenever the release PR or its \`${LABEL}\` label does._"
 } > "${work}/body.md"
 
 if [[ "${DRY_RUN:-}" == 1 ]]; then

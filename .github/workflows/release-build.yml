@@ -59,8 +59,8 @@ on:
         required: false
         default: false
         type: boolean
-      skip_maven_label:
-        description: 'Leave Maven Central out when the release PR has this label (empty: do not look)'
+      publish_maven_label:
+        description: 'Upload libraries to Maven Central when the release PR has this label (empty: never)'
         required: false
         default: ''
         type: string
@@ -599,13 +599,13 @@ jobs:
           name: release-${{ steps.stage.outputs.version }}
           path: _release/
 
-  # Whether this release uploads libraries at all: not when its release PR has the `skip-maven`
-  # label. Nothing is lost by skipping, since the next release compares each library with the
-  # version Maven Central has. If the label can't be read this fails, rather than guess: an upload
-  # can't be undone, and only the Maven jobs wait for it. Re-running it reads the label again.
+  # Whether this release uploads libraries: only when its release PR has the `publish-maven` label,
+  # or a manual run ticks publish_maven, because each upload counts against Maven Central's monthly
+  # limit. Nothing is lost by leaving them out: the next upload compares each library with the
+  # version Maven Central has. Re-running this job reads the label again.
   maven-choice:
     name: Check whether to publish to Maven Central
-    if: vars.MAVEN_CENTRAL_PUBLISH == 'true' && (github.event_name == 'push' || inputs.publish_release == true || inputs.publish_maven == true)
+    if: inputs.publish_maven == true || (inputs.publish_release == true && inputs.publish_maven_label != '')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -618,19 +618,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
-          LABEL: ${{ inputs.skip_maven_label }}
+          ASKED: ${{ inputs.publish_maven == true }}
+          LABEL: ${{ inputs.publish_maven_label }}
         run: |
           set -euo pipefail
           publish=true
-          if [ -n "$LABEL" ]; then
+          if [ "$ASKED" != true ]; then
             pr="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG_NAME}/pulls" \
               --jq '[.[] | select(.head.ref | startswith("release-please--branches--"))][0] // empty')"
             [ -n "$pr" ] || { echo "::error::found no release PR for $TAG_NAME, so its labels are unknown"; exit 1; }
-            if jq -e --arg label "$LABEL" 'any(.labels[]; .name == $label)' <<<"$pr" >/dev/null; then
+            if ! jq -e --arg label "$LABEL" 'any(.labels[]; .name == $label)' <<<"$pr" >/dev/null; then
               publish=false
               {
                 echo "### Maven Central"
-                echo "Nothing uploaded: release PR #$(jq -r .number <<<"$pr") has the \`$LABEL\` label."
+                echo "Nothing uploaded: release PR #$(jq -r .number <<<"$pr") doesn't have the \`$LABEL\` label."
               } | tee -a "$GITHUB_STEP_SUMMARY"
             fi
           fi
@@ -640,9 +641,8 @@ jobs:
   # Central as `ee.schimke.ha:<module>:<tag without v>`, after yschimke/livery's release job. Only
   # the libraries that changed upload: `.github/scripts/maven-publish-plan.sh` diffs each one (and
   # what it depends on) against the tag it was last published at, and `ha-bom` pins every library
-  # at its own last-published version (docs/architecture/library-publishing.md). Off
-  # until the repository variable MAVEN_CENTRAL_PUBLISH is 'true', so a release never fails on a
-  # namespace or key that isn't set up yet; docs/architecture/library-publishing.md lists the setup.
+  # at its own last-published version. Runs only when `maven-choice` says so;
+  # docs/architecture/library-publishing.md lists the setup.
   # Secrets (as livery and rc-players use): MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD (a
   # Central Portal user token whose account owns the `ee.schimke.ha` namespace), SIGNING_KEY (an
   # ASCII-armoured private PGP key), SIGNING_KEY_ID and SIGNING_KEY_PASSWORD. Kotlin/Native
@@ -738,7 +738,7 @@ jobs:
             fi
           fi
           for name in ORG_GRADLE_PROJECT_mavenCentralUsername ORG_GRADLE_PROJECT_mavenCentralPassword ORG_GRADLE_PROJECT_signingInMemoryKey; do
-            [ -n "${!name}" ] || { echo "::error::MAVEN_CENTRAL_PUBLISH is on but $name is empty"; exit 1; }
+            [ -n "${!name}" ] || { echo "::error::this release was asked to publish to Maven Central but $name is empty"; exit 1; }
           done
           projects="$(./gradlew -q printHarcPublishedProjects -Pharc.libraryVersion="$version" "${PLAN_ARGS[@]}" \
             --no-configuration-cache | grep '^:' | paste -sd' ' -)"

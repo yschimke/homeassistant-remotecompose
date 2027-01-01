@@ -72,12 +72,12 @@ jobs:
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
       publish_home_assistant: true
-      skip_maven_label: skip-maven
+      publish_maven_label: publish-maven
     secrets: inherit
     permissions:
       contents: write
       packages: write
-      # Reads the release PR's labels, for `skip-maven`.
+      # Reads the release PR's labels, for `publish-maven`.
       pull-requests: read
       # The push relay deploy signs in to Google Cloud keylessly.
       id-token: write
@@ -128,7 +128,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RP_PR: ${{ needs.release-please.outputs.pr }}
-          MAVEN_CENTRAL_PUBLISH: ${{ vars.MAVEN_CENTRAL_PUBLISH }}
         run: ./.github/scripts/release-pr-publish-plan.sh
 
   # What the release sent to Maven Central, as a comment on the release PR it came from: see
