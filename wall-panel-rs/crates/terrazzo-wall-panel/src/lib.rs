@@ -25,9 +25,11 @@ mod drawn;
 mod fonts;
 mod glass;
 mod hold;
+mod inflate;
 mod overlay;
 mod picker;
 mod pictures;
+mod png;
 mod swipe;
 mod touchable;
 mod touches;
@@ -60,7 +62,7 @@ use hold::Hold;
 use overlay::{BAR, Bar, Button, Overlay};
 use picker::{Picked, Picker};
 pub use pictures::DecodedPicture;
-use pictures::Pictures;
+use pictures::{Inside, Pictures, STEP_MS, Step as Decoding};
 use swipe::{Swipe, Touched};
 use touchable::{Takes, Touchable, is_in};
 pub use touches::{Seen, Touches};
@@ -83,6 +85,7 @@ pub struct Frame {
 }
 
 struct Playing<C> {
+    sha: String,
     live: LiveDocument<C>,
     slots: Slots,
     touchable: Touchable,
@@ -129,6 +132,7 @@ impl<C: PanelColor> Playing<C> {
         live.set_font_size(14.0 * font_scale);
         slots.push(&mut live, values);
         Ok(Self {
+            sha: sha.into(),
             live,
             slots,
             touchable,
@@ -179,6 +183,12 @@ pub struct WallPanel<C> {
     /// There may be a picture to decode, now that the last frame is on the screen.
     has_pictures: bool,
     now_ms: fn() -> u64,
+    /// How much memory there is for pictures.
+    free: fn() -> usize,
+    /// It was too little for those of the screens beside this one: none until the next turn.
+    is_tight: bool,
+    /// The pictures of the design shown before this one, to go back to.
+    left: Option<(String, Inside<C>)>,
     /// The dashboard, view and card style the last request was for, and whether the bar was to stay.
     asked: (u32, String, usize, String, bool),
     /// The view's designs that were loaded, by sha, with why one doesn't load. Empty for one that does.
@@ -191,6 +201,12 @@ pub struct WallPanel<C> {
     turned: Option<bool>,
     since_turn: SinceTurn,
 }
+
+/// Pictures of a screen that isn't shown leave this much memory, in bytes, for what comes and goes: two
+/// frames for who watches from afar, answers and an update.
+pub(crate) const SPARE: usize = 1_500_000;
+/// With less than this they are let go.
+pub(crate) const NEEDED: usize = 1_100_000;
 
 /// What a host with two frames has in the other one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,6 +250,9 @@ impl<C: PanelColor> WallPanel<C> {
             is_polling: false,
             has_pictures: false,
             now_ms: || 0,
+            free: || usize::MAX,
+            is_tight: false,
+            left: None,
             loaded: BTreeMap::new(),
             ahead: [None, None],
             news: 0,
@@ -681,6 +700,12 @@ impl<C: PanelColor> WallPanel<C> {
         self.now_ms = now_ms;
     }
 
+    /// What tells how many bytes of memory are free, for pictures to be decoded before their screen is
+    /// turned to. They are let go when it gets short.
+    pub fn set_free(&mut self, free: fn() -> usize) {
+        self.free = free;
+    }
+
     /// The picture that was decoded before the last frame, once, for the log. One inside a design may
     /// have to wait for the others there.
     pub fn decoded_picture(&mut self) -> Option<DecodedPicture> {
@@ -761,7 +786,16 @@ impl<C: PanelColor> WallPanel<C> {
             // What was drawn ahead is shown before one is decoded.
             if self.has_pictures && self.since_turn != SinceTurn::Showing {
                 let Playing { live, pictures, .. } = playing;
-                self.has_pictures = pictures.add_one(live, &mut self.client, self.now_ms);
+                // What is shown goes before what may be.
+                if pictures.room_for_next(live).saturating_add(NEEDED) > (self.free)() {
+                    self.ahead = [None, None];
+                    self.prepared = [None; 2];
+                    self.left = None;
+                    self.is_tight = true;
+                }
+                let (client, now_ms) = (Some(&mut self.client), self.now_ms);
+                let step = pictures.add_one(live, client, now_ms, STEP_MS);
+                self.has_pictures = step != Decoding::Nothing;
             }
             next = playing.live.step_blending(time, &mut target, fonts, age)?;
             // Now it is known how large they are. The frame is shown before one is decoded.
@@ -873,7 +907,7 @@ impl<C: PanelColor> WallPanel<C> {
         }
         self.is_late = true;
         self.documents = self.documents.wrapping_add(1);
-        self.playing = None;
+        self.leave();
         self.is_stale = true;
         self.turned = None;
         self.since_turn = SinceTurn::Drawn;
@@ -881,13 +915,40 @@ impl<C: PanelColor> WallPanel<C> {
         self.overlay.design_changed();
     }
 
+    /// Takes the document away, and keeps its pictures if there is room, as somebody may turn back.
+    fn leave(&mut self) {
+        self.left = None;
+        let Some(Playing {
+            sha,
+            mut live,
+            mut pictures,
+            ..
+        }) = self.playing.take()
+        else {
+            return;
+        };
+        let inside = pictures.take(&mut live);
+        drop((live, pictures));
+        if !inside.is_empty() && (self.free)() >= SPARE {
+            self.left = Some((sha, inside));
+        }
+    }
+
+    /// The pictures of this design, if they were kept.
+    pub(crate) fn take_left(&mut self, sha: &str) -> Inside<C> {
+        let left = self.left.take_if(|(of, _)| of == sha);
+        left.map(|(_, inside)| inside).unwrap_or_default()
+    }
+
     fn show(&mut self, sha: &str, values: Vec<(String, Value)>) {
         // The old one goes first: there may not be room for both.
+        let inside = self.take_left(sha);
         self.clear();
+        self.is_tight = false;
         let size = self.document_size();
         let problem = if let Some((mut ready, new)) = self.take_ahead(sha, &values) {
             ready.slots.push(&mut ready.live, new);
-            // They aren't decoded ahead.
+            // A camera's aren't decoded ahead.
             self.has_pictures = true;
             self.playing = Some(ready);
             String::new()
@@ -897,7 +958,8 @@ impl<C: PanelColor> WallPanel<C> {
                 Playing::load((sha, document), size, [self.scale, self.font_scale], values);
             note(&mut self.loaded, sha, &playing);
             match playing {
-                Ok(playing) => {
+                Ok(mut playing) => {
+                    playing.pictures.give(&mut playing.live, inside);
                     self.playing = Some(playing);
                     String::new()
                 }

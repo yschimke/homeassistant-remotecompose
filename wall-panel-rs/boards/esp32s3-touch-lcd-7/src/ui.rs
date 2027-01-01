@@ -117,6 +117,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     let mut scales = panel.scales();
     let mut fonts = PanelFonts::for_scale(MonoFonts, scales[0], scales[1]);
     panel.set_clock(|| Instant::now().as_millis());
+    panel.set_free(memory::free_psram);
     let mut saver = Saver::new(WHERE);
     if let Some(Pages { text, designs }) = kept {
         let is_shown = memory::home(|| panel.restore(&mut saver, &text, &designs));
