@@ -117,6 +117,8 @@ doesn't start at quite the moment that the registers give, and a driver that is 
 pictures there that were fine. Rows move, counted from the write that starts the screen and from the VSYNC
 interrupt alike, and the DMA's interrupts move with them. Try a few on both sides. By how much a real
 panel differs isn't known. Sooner goes as far as the blank lines above a picture, and it warns beyond that.
+Stay within about 350: at 700, a driver that doesn't reckon from the time slips too. What to look for is not
+only a plain run that slips, but also a real stall that is no longer put right.
 
 ## What is the same as on the board
 
