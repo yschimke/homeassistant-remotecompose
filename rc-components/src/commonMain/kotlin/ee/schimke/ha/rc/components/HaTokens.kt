@@ -3,6 +3,10 @@
 package ee.schimke.ha.rc.components
 
 import androidx.compose.ui.graphics.Color
+import ee.schimke.composeai.rccreation.compose.state.RemoteFloat
+import ee.schimke.composeai.rccreation.compose.state.max
+import ee.schimke.composeai.rccreation.compose.state.rdp
+import ee.schimke.composeai.rccreation.compose.state.rf
 import ee.schimke.composeai.rccreation.compose.state.rsp
 
 // ---------------------------------------------------------------------------------------------
@@ -45,7 +49,7 @@ object HaType {
   val Caption = 12.rsp
 
   /** 13sp — labels and secondary state text; the default `secondaryText` size. */
-  val Label = 13.rsp
+  val Label = LabelSp.rsp
 
   /**
    * 15sp — row names, a row's or tile's state, tile primary text: the card body (HA's 13px card
@@ -124,3 +128,14 @@ object HaTemperatureColors {
   val stopsCelsius: List<Pair<Float, Color>> =
     listOf(10f to Cool, 18f to Comfortable, 25f to Warm, 30f to Hot)
 }
+
+/**
+ * The height in dp of something that holds text, when it is [dp] at a font scale of 1: higher by as
+ * much as the player's font scale makes text larger, and never lower. A box for text with a height
+ * in plain dp cuts the letters off on a device whose text is larger.
+ */
+fun textHeight(dp: Float): RemoteFloat =
+  max(HaType.Label.toPx() / (1.rdp.toPx() * LabelSp.toFloat()), 1f.rf) * dp
+
+/** [HaType.Label] as a number. */
+private const val LabelSp = 13
