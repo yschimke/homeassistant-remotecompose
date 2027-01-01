@@ -45,7 +45,8 @@ cases that begin so, for a trace of one.
 
 - **The glass**, with any firmware. The simulator compares each refresh, 39 a second, with the one before and
   the one after. Rows that were elsewhere for only one of them slipped on their way from memory to the
-  display, where no picture of the firmware's own shows it. A slip that stays for longer isn't found.
+  display, where no picture of the firmware's own shows it. A slip that stays for longer isn't found, nor one that is
+  there in every refresh, such as from firmware that stalls in each: nothing shows where the rows belong.
   `--pictures FOLDER` saves the glass before and during each.
 - **The pictures that the firmware draws**, if it is built with the feature `glitches`. It logs a line that
   begins with `glitch:` for each, on a real panel too.
@@ -74,7 +75,8 @@ late one. The thermostat of the made-up home is like that: its − and + do noth
 changes every 13 s.
 
 Each new picture is read whole from PSRAM for this, which holds up what comes next. The log says how long
-that takes. So measure speed without it, and don't leave it on a wall.
+that takes. So measure speed without it, and don't leave it on a wall. It may make
+rows slip too, so look for those on the glass with firmware that doesn't have the feature.
 
 The [desktop panel](../README.md#trying-it) has `--glitches` too, and saves pictures of each. Time there
 doesn't pass while it draws, so nothing is slow.
