@@ -62,6 +62,11 @@ mod on {
             memory::home(|| self.watch.touched(at_ms, is_down));
         }
 
+        /// What is touched is marked on the glass now, or no longer.
+        pub(crate) fn marked(&mut self) {
+            memory::home(|| self.watch.marked(Instant::now().as_millis()));
+        }
+
         /// Takes what is on the glass since just now.
         pub(crate) fn shown(&mut self, panel: &WallPanel<Rgb565>, board: &mut Lcd7) {
             let begun = Instant::now();
@@ -70,6 +75,7 @@ mod on {
                 at_ms: begun.as_millis(),
                 page: client.screen().unwrap_or("nothing"),
                 turn: client.turn_number(),
+                is_marked: panel.is_marked(),
                 pixels: board.shown().pixels(),
             };
             memory::home(|| self.watch.frame(picture));
@@ -120,6 +126,7 @@ mod off {
         pub(crate) fn worked(&mut self) {}
         pub(crate) fn rested(&mut self) {}
         pub(crate) fn touched(&mut self, _: Option<u64>, _: bool) {}
+        pub(crate) fn marked(&mut self) {}
         pub(crate) fn shown(&mut self, _: &WallPanel<Rgb565>, _: &mut Lcd7) {}
         pub(crate) fn tell(&mut self, _: Option<&Display>) {}
     }

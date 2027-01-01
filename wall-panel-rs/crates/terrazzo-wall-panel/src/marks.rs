@@ -287,6 +287,11 @@ impl<C: PanelColor> Marks<C> {
         !self.shown.is_empty()
     }
 
+    /// Whether the frame that was drawn last has any.
+    pub(crate) fn is_any_drawn(&self) -> bool {
+        !self.drawn.is_empty()
+    }
+
     /// Whether the document can wait: a finger is tapping, or has just now. `is_behind` if what its
     /// tap did is yet to come.
     pub(crate) fn can_wait(&mut self, now: u64, is_behind: bool) -> bool {

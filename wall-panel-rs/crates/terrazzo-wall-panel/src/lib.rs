@@ -1004,6 +1004,11 @@ impl<C: PanelColor> WallPanel<C> {
         self.marks.is_any()
     }
 
+    /// The same of the frame that was drawn last, for a host with a single one.
+    pub fn is_drawn_marked(&self) -> bool {
+        self.marks.is_any_drawn()
+    }
+
     /// The frame that was drawn is on the glass now, and `next` the one to draw on.
     ///
     /// # Errors

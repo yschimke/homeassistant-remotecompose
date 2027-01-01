@@ -170,6 +170,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         let Ok(is_marked) = memory::home(|| panel.mark(time, board.shown()));
         if is_marked {
             watcher.is_new = true;
+            glitches.marked();
             if let Some(at) = pressed_at.take() {
                 let ms = time.monotonic_ms.saturating_sub(at);
                 log!("touch: marked {ms} ms after it began");

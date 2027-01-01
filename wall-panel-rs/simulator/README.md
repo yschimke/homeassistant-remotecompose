@@ -63,13 +63,16 @@ cargo build --release --features glitches   # in the board's folder
 | flickered | Something changed and was as before within 0.7 s |
 | blank | A part of the screen was empty for up to 0.7 s, then had something again |
 | 25% came 1200 ms after the rest of the page | At least 3% of a page changed within 3 s of its first picture, such as a photo |
-| a touch showed after 900 ms | The first change after a finger went up took more than 0.4 s |
+| a touch showed after 900 ms | The first change or mark after a finger went up took more than 0.4 s |
 | a finger waited | It came down or went up while the panel did one thing for more than 0.4 s |
 | the glass showed rows out of step | The display's driver noticed that rows slipped, and put them right |
 
 The firmware knows pixels and touches, not the design. So it takes more than three changes in a row for an animation,
 and says nothing of what is in it, or beside it at the time. It doesn't see what moves sideways, what jumps
 within a second of a touch, or what is wrong all the time, such as letters that are cut off.
+
+A touch is answered once what it is on is marked, which is at once mostly. How long the new value takes
+after that isn't said.
 
 After a touch that does nothing, a value that changes by itself within 3 s counts as its answer, and as a
 late one. The thermostat of the made-up home is like that: its − and + do nothing, and its temperature

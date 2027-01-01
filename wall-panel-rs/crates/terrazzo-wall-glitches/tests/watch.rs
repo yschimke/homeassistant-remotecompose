@@ -81,10 +81,16 @@ impl Panel {
     }
 
     fn show(&mut self, at_ms: u64, screen: &Screen) {
+        self.show_with(false, at_ms, screen);
+    }
+
+    /// With marks in it or not.
+    fn show_with(&mut self, is_marked: bool, at_ms: u64, screen: &Screen) {
         self.watch.frame(Picture {
             at_ms,
             page: "home",
             turn: self.turn,
+            is_marked,
             pixels: &screen.0,
         });
         self.found.extend(self.watch.take(at_ms));
@@ -145,6 +151,7 @@ fn a_row_that_moves_while_the_page_gets_another_name_has_moved() {
         at_ms: 60_000,
         page: "home again",
         turn: 1,
+        is_marked: false,
         pixels: &home(1, 104).0,
     });
     let back_after = None;
@@ -340,6 +347,52 @@ fn a_touch_that_shows_late_is_slow() {
     panel.tap(80_000);
     panel.show(89_000, &home(9, 104));
     assert_eq!(panel.whats(), [What::Slow(900)]);
+}
+
+#[test]
+fn a_mark_answers_a_touch() {
+    let mut panel = Panel::on(&home(1, 104));
+    // While the finger is down, or for a short tap just after.
+    panel.watch.touched(60_000, true);
+    panel.watch.marked(60_020);
+    panel.watch.touched(60_080, false);
+    panel.show(60_980, &home(9, 104));
+    panel.tap(70_000);
+    panel.watch.marked(70_090);
+    panel.show(70_980, &home(1, 104));
+    // Not one that is late itself, nor one from before.
+    panel.tap(80_000);
+    panel.watch.marked(80_780);
+    panel.show(81_500, &home(9, 104));
+    panel.tap(90_000);
+    panel.show(90_980, &home(1, 104));
+    assert_eq!(panel.whats(), [What::Slow(700), What::Slow(900)]);
+}
+
+#[test]
+fn a_mark_that_goes_is_no_flicker() {
+    let marked = || home(1, 104).fill([404, 0, 396, 4], 0x001f);
+    let mut panel = Panel::on(&home(1, 104));
+    panel.tap(60_000);
+    // An answer to that, and then the mark is in one picture and not in the next.
+    panel.show(60_100, &home(1, 104).fill([0, 300, 64, 32], 0x07e0));
+    panel.show_with(true, 61_500, &marked());
+    panel.show(61_700, &home(1, 104));
+    assert_eq!(panel.whats(), []);
+
+    // What flickers while it stays is one.
+    let mut panel = Panel::on(&home(1, 104));
+    panel.show_with(true, 61_500, &marked());
+    let value = |color| marked().fill([0, 300, 64, 32], color);
+    panel.show_with(true, 63_000, &value(0x07e0));
+    panel.show_with(true, 63_200, &marked());
+    assert_eq!(panel.whats(), [What::Flickered(200)]);
+
+    // As it is without one.
+    let mut panel = Panel::on(&home(1, 104));
+    panel.show(61_500, &marked());
+    panel.show(61_700, &home(1, 104));
+    assert_eq!(panel.whats(), [What::Flickered(200)]);
 }
 
 #[test]

@@ -2,8 +2,9 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
-use terrazzo_wall_client::WallClient;
+use embedded_graphics::pixelcolor::Rgb565;
 use terrazzo_wall_glitches::{Picture, Watch};
+use terrazzo_wall_panel::WallPanel;
 
 use crate::screen::Screen;
 use crate::{Failure, WIDTH};
@@ -34,19 +35,26 @@ impl Glitches {
         self.watch.touched(now, is_down);
     }
 
+    /// What is touched is marked on the screen now, or no longer.
+    pub(crate) fn marked(&mut self, now: u64) {
+        self.watch.marked(now);
+    }
+
     /// Looks at the screen, if it `is_new`, and says what has been wrong.
     pub(crate) fn look(
         &mut self,
         now: u64,
-        client: &WallClient,
+        panel: &WallPanel<Rgb565>,
         screen: &Screen,
         is_new: bool,
     ) -> Result<(), Failure> {
         if is_new {
+            let client = panel.client();
             self.watch.frame(Picture {
                 at_ms: now,
                 page: client.screen().unwrap_or("nothing"),
                 turn: client.turn_number(),
+                is_marked: panel.is_drawn_marked(),
                 pixels: &screen.raw(),
             });
             if self.shown.len() == KEPT {
