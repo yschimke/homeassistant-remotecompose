@@ -1138,17 +1138,19 @@ def slot_id(domain, index):
 # ---------------------------------------------------------------------------------------------
 
 
-def player(density, font_scale, width=None, height=None, profile=None):
-    """The small player a `/values` request is for, `(density, font_scale, width, height, profile)`,
-    or None for a full one.
+def player(density, font_scale, width=None, height=None, profile=None, scale=None):
+    """The small player a `/values` request is for, `(density, font_scale, width, height, profile,
+    scale)`, or None for a full one.
 
     A device that can't evaluate a design's density and font-size expressions (an ESP32 panel)
     passes `density=` (and `font_scale=`, default 1): the design server then makes each design for
     that display, with its sizes as numbers, under its own sha. `width=` and `height=` (dp, both or
     neither) also make each design's canvas the whole screen, for a device showing one card at a
     time. `profile=` names what the player can play (a name the design server knows, such as
-    `kobento-mcu`, its default); a name that isn't one is ignored. A value that isn't a positive
-    number in range is ignored, so a typo gets the full design, not an error."""
+    `kobento-mcu`, its default); a name that isn't one is ignored. `scale=` is how many of its pixels
+    a dp is to a device that enlarges the whole drawing itself: photos in a design are then sent no
+    larger than they are drawn. A value that isn't a positive number in range is ignored, so a typo
+    gets the full design, not an error."""
 
     def number(value, high):
         try:
@@ -1163,7 +1165,7 @@ def player(density, font_scale, width=None, height=None, profile=None):
         return None
     size = (int(w), int(h)) if w is not None and h is not None else (None, None)
     name = profile if isinstance(profile, str) and PROFILE_NAME.match(profile) else None
-    return (d or 1.0, f or 1.0) + size + (name,)
+    return (d or 1.0, f or 1.0) + size + (name, number(scale, 16))
 
 
 def color(value):

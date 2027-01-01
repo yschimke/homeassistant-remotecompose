@@ -1034,14 +1034,16 @@ impl WallClient {
         if let Some(color) = &c.card_background {
             path.push_str(&format!("&card_background={}", encode(color)));
         }
-        // The player lays out in dp and scales to the panel, so the display's density is 1.
+        // The player lays out in dp and scales to the panel, so the display's density is 1. By the
+        // scale, the server sends photos no larger than they are drawn.
         let [width, height] = c.size_dp();
         path.push_str(&format!(
-            "&density=1&font_scale={}&width={}&height={}&profile={}",
+            "&density=1&font_scale={}&width={}&height={}&profile={}&scale={}",
             c.font_scale(),
             width,
             height,
-            encode(&c.profile)
+            encode(&c.profile),
+            c.scale()
         ));
         // Left out as what every integration does without it, so that saved screens stay good.
         if c.layout() != COMPACT {

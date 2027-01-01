@@ -637,19 +637,19 @@ fn a_subview_is_left_by_paging() {
 #[test]
 fn a_scale_asks_for_a_smaller_screen_at_the_same_density() {
     for (scale, size) in [
-        (1.0, "width=800&height=480"),
-        (1.5, "width=533&height=320"),
-        (2.0, "width=400&height=240"),
+        (1.0, "width=800&height=480&profile=androidx&scale=1"),
+        (1.5, "width=533&height=320&profile=androidx&scale=1.5"),
+        (2.0, "width=400&height=240&profile=androidx&scale=2"),
         // No scale at all, so 1.
-        (0.0, "width=800&height=480"),
-        (f32::NAN, "width=800&height=480"),
+        (0.0, "width=800&height=480&profile=androidx&scale=1"),
+        (f32::NAN, "width=800&height=480&profile=androidx&scale=1"),
     ] {
         let mut client = loaded(Config { scale, ..config() });
         let Step::Request(request) = client.step() else {
             panic!("waits")
         };
-        let display = format!("&density=1&font_scale=1&{size}&");
-        assert!(request.path.contains(&display), "{}", request.path);
+        let display = format!("&density=1&font_scale=1&{size}");
+        assert!(request.path.ends_with(&display), "{}", request.path);
     }
 }
 
