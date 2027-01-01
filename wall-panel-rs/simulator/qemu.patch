@@ -471,10 +471,10 @@ index 0000000..3dac5b7
 +DEFINE_TYPES(ch422g_types)
 diff --git a/hw/display/esp32s3_lcd.c b/hw/display/esp32s3_lcd.c
 new file mode 100644
-index 0000000..110dc1e
+index 0000000..64add65
 --- /dev/null
 +++ b/hw/display/esp32s3_lcd.c
-@@ -0,0 +1,422 @@
+@@ -0,0 +1,457 @@
 +/*
 + * The LCD half of the ESP32-S3's LCD_CAM, with a panel on its RGB interface
 + *
@@ -569,10 +569,17 @@ index 0000000..110dc1e
 +    return a ? pixels * 1000 * (n * a + b) / (source * a) : pixels * 1000 * n / source;
 +}
 +
++/* How much later than the registers say the rows leave, in nanoseconds. */
++static int64_t lcd_late_ns(void)
++{
++    return (int64_t)(int32_t)xt_timing.picture_late_us * 1000;
++}
++
 +static void lcd_stop(ESP32S3LcdState *s)
 +{
 +    if (s->running) {
 +        timer_del(&s->line_timer);
++        timer_del(&s->vsync_timer);
 +        esp_gdma_stream_close(&s->stream);
 +        xt_stream_configure(0, 0, 0);
 +        s->running = false;
@@ -582,7 +589,7 @@ index 0000000..110dc1e
 +static void lcd_schedule(ESP32S3LcdState *s)
 +{
 +    s->line_start += lcd_line_ns(s);
-+    timer_mod(&s->line_timer, s->line_start);
++    timer_mod(&s->line_timer, s->line_start + lcd_late_ns());
 +}
 +
 +static void lcd_send_line(ESP32S3LcdState *s, uint32_t row)
@@ -669,6 +676,17 @@ index 0000000..110dc1e
 +    }
 +}
 +
++static void lcd_vsync(void *opaque)
++{
++    ESP32S3LcdState *s = opaque;
++
++    /* The picture before is still on its way, and may be the last one. */
++    if (s->line > 0 && lcd_late_ns() > 0 && !FIELD_OF(s, LCD_MISC, NEXT_FRAME_EN)) {
++        return;
++    }
++    lcd_raise(s, INT_LCD_VSYNC);
++}
++
 +/* The start of a line, blank ones included. */
 +static void lcd_line(void *opaque)
 +{
@@ -687,7 +705,16 @@ index 0000000..110dc1e
 +        }
 +    }
 +    if (s->line == 0) {
-+        lcd_raise(s, INT_LCD_VSYNC);
++        if (!lcd_late_ns()) {
++            lcd_raise(s, INT_LCD_VSYNC);
++        } else if (lcd_late_ns() < 0) {
++            /* This picture's, which is still to come. */
++            timer_mod(&s->vsync_timer, s->line_start);
++        } else {
++            /* The next one's: this picture's was before its rows. */
++            timer_mod(&s->vsync_timer,
++                      s->line_start + lcd_line_ns(s) * (FIELD_OF(s, LCD_CTRL, VT_HEIGHT) + 1));
++        }
 +    }
 +    if (s->line >= first && s->line - first < s->height) {
 +        lcd_send_line(s, s->line - first);
@@ -731,7 +758,14 @@ index 0000000..110dc1e
 +    s->running = true;
 +    s->line = 0;
 +    s->line_start = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-+    timer_mod(&s->line_timer, s->line_start);
++    timer_mod(&s->line_timer, s->line_start + lcd_late_ns());
++    if (lcd_late_ns() > 0) {
++        timer_mod(&s->vsync_timer, s->line_start);
++    }
++    if (-lcd_late_ns() > lcd_line_ns(s) * (FIELD_OF(s, LCD_CTRL1, VB_FRONT) + 1) ||
++        lcd_late_ns() >= lcd_line_ns(s) * (FIELD_OF(s, LCD_CTRL, VT_HEIGHT) + 1)) {
++        warn_report_once("esp32s3.lcd: picture_late_us is more than the screen has room for");
++    }
 +}
 +
 +static uint64_t esp32s3_lcd_read(void *opaque, hwaddr addr, unsigned size)
@@ -879,6 +913,7 @@ index 0000000..110dc1e
 +    sysbus_init_irq(SYS_BUS_DEVICE(s), &s->irq);
 +    qdev_init_gpio_in_named(DEVICE(s), lcd_backlight, "backlight", 1);
 +    timer_init_ns(&s->line_timer, QEMU_CLOCK_VIRTUAL, lcd_line, s);
++    timer_init_ns(&s->vsync_timer, QEMU_CLOCK_VIRTUAL, lcd_vsync, s);
 +}
 +
 +static void esp32s3_lcd_class_init(ObjectClass *klass, void *data)
@@ -2430,10 +2465,10 @@ index c3ca0ba..c69ecbf 100644
  
 diff --git a/include/hw/display/esp32s3_lcd.h b/include/hw/display/esp32s3_lcd.h
 new file mode 100644
-index 0000000..4403a5a
+index 0000000..34dae61
 --- /dev/null
 +++ b/include/hw/display/esp32s3_lcd.h
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,55 @@
 +/*
 + * The LCD half of the ESP32-S3's LCD_CAM, with a panel on its RGB interface
 + *
@@ -2462,6 +2497,8 @@ index 0000000..4403a5a
 +    QemuConsole *con;
 +    ESPGdmaState *gdma;
 +    QEMUTimer line_timer;
++    /* The VSYNC interrupt, if the rows don't leave when the registers say. */
++    QEMUTimer vsync_timer;
 +
 +    uint32_t regs[ESP32S3_LCD_REGS];
 +    uint32_t int_raw;
@@ -2474,6 +2511,7 @@ index 0000000..4403a5a
 +
 +    ESPGdmaStream stream;
 +    bool running;
++    /* When the line starts by the registers. It leaves picture_late_us after that. */
 +    int64_t line_start;
 +    uint32_t line;
 +    /* How often the DMA had nothing to send. */
@@ -2802,10 +2840,10 @@ index dd9359f..fe7fc7c 100644
  #endif
 diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
 new file mode 100644
-index 0000000..944a0f5
+index 0000000..93dff56
 --- /dev/null
 +++ b/target/xtensa/timing.c
-@@ -0,0 +1,711 @@
+@@ -0,0 +1,712 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -2877,6 +2915,7 @@ index 0000000..944a0f5
 +        PARAM(code_policy), PARAM(data_policy), PARAM(code_cache_kb), PARAM(code_cache_ways),
 +        PARAM(data_cache_kb), PARAM(data_cache_ways), PARAM(copies_before_loss), PARAM(copies_lost),
 +        PARAM(copies_unmarked), PARAM(copy_us), PARAM(erase_us), PARAM(program_us),
++        PARAM(picture_late_us),
 +    };
 +#undef PARAM
 +    const char *given = g_getenv("ESP32_TIMING");
@@ -3519,10 +3558,10 @@ index 0000000..944a0f5
 +}
 diff --git a/target/xtensa/timing.h b/target/xtensa/timing.h
 new file mode 100644
-index 0000000..7be1500
+index 0000000..8915bfc
 --- /dev/null
 +++ b/target/xtensa/timing.h
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,144 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -3583,6 +3622,11 @@ index 0000000..7be1500
 +    uint32_t copies_lost;
 +    /* With 1, those do end, but IN_SUC_EOF doesn't say so. */
 +    uint32_t copies_unmarked;
++    /*
++     * How much later the rows of a picture leave than the LCD's registers say, counted from its start
++     * and from its VSYNC interrupt alike. Sooner if it is negative, as an int32_t.
++     */
++    uint32_t picture_late_us;
 +} XtTimingParams;
 +
 +typedef enum {
