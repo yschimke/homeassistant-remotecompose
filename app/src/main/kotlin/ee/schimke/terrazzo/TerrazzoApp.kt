@@ -226,6 +226,13 @@ fun TerrazzoApp(sessionHolder: SessionHolder, initialDashboard: String? = null) 
     ee.schimke.terrazzo.notify.HaPushReceiver.run(appContext, graph, s)
   }
 
+  // While Settings → Assistants offers this phone, Home Assistant's agents reach it on this
+  // session.
+  LaunchedEffect(session) {
+    val s = session ?: return@LaunchedEffect
+    ee.schimke.terrazzo.assistant.PhoneTools.serve(appContext, s)
+  }
+
   // The routine refresh runs while there is a widget, on the launcher or a watch, to refresh.
   LaunchedEffect(Unit) {
     kotlinx.coroutines.flow

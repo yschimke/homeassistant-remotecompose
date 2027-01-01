@@ -34,6 +34,14 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!--
+      Other apps' functions and data, offered to Home Assistant's assistants when the person turns
+      it on (assistant/PhoneTools.kt). Holding these opens nothing by itself: Android runs another
+      app's function only for an agent on the phone's allowlist, and hands the assistant's AppSearch
+      data only to the default assistant. The app reports what it finds (assistant/PhoneAbilities.kt).
+    -->
+    <uses-permission android:name="android.permission.EXECUTE_APP_FUNCTIONS" />
+    <uses-permission android:name="android.permission.READ_ASSISTANT_APP_SEARCH_DATA" />
     <!-- Talking in the home chat (chat/ChatSpeech.kt). Asked for on the first tap of the mic. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />

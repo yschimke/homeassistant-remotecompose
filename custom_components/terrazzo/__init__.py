@@ -69,6 +69,7 @@ from . import (
     info,
     llm_api,
     panels,
+    phone_link,
     preview_data,
     push,
     wall,
@@ -227,6 +228,10 @@ async def async_setup_entry(hass, entry):
     # (llm_api.py): registered once, like the commands, for as long as Home Assistant runs.
     if "llm_api" not in state:
         state["llm_api"] = llm_api.async_register(hass)
+    # What a connected phone lets an agent reach, as an LLM API of its own (phone_link.py): the
+    # phones are kept only while they are connected, so a reload of the entry keeps them.
+    if "phones" not in state:
+        state["phones"] = phone_link.async_register(hass)
     # Which of the commands above this user has, and the integration's version (info.py).
     if not state.get("info"):
         info.async_register(hass)

@@ -441,26 +441,75 @@ class WallDesignServerTest(PanelTest):
         for call in self.session.calls:
             self.assertLessEqual(json.dumps(call.json['card']).count('bambulab'), 1)
 
-    def test_a_thermostats_plus_sets_the_next_temperature(self):
+    def thermostat(self, call):
+        """The hall's thermostat set to 22 as the dashboard, and [call] for its service."""
         card = {'type': 'thermostat', 'entity': 'climate.hall'}
         wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard({'views': [{'cards': [card]}]}), {})}
         self.hass.states['climate.hall'] = state('climate.hall', 'heat', temperature=22)
         self.hass.config.units = types.SimpleNamespace(temperature_unit='°C')
-        calls = []
-
-        async def async_call(domain, service, data, **_):
-            calls.append((domain, service, data))
-        self.hass.services = types.SimpleNamespace(async_call=async_call)
+        self.hass.services = types.SimpleNamespace(async_call=call, has_service=lambda *_: True)
         plus = {'type': 'ee.schimke.ha.rc.components.HaAction.CallService', 'domain': 'climate',
                 'service': 'set_temperature', 'entityId': 'climate.s0', 'serviceData': {'temperature': 20.5}}
 
         async def body():
             return {'action': json.dumps(plus)}
         self.request.body_exists, self.request.json = True, body
-        answer = asyncio.run(wall.WallActionView(self.hass).post(self.request, 'wall', 'v0.c0'))
+        pause = mock.patch.object(wall.wall_pending, 'SEND_AFTER', 0.01)
+        pause.start()
+        self.addCleanup(pause.stop)
+
+    def press(self):
+        return wall.WallActionView(self.hass).post(self.request, 'wall', 'v0.c0')
+
+    def test_a_thermostats_plus_sets_the_next_temperature(self):
+        calls = []
+
+        async def call(domain, service, data, **_):
+            calls.append((domain, service, data))
+        self.thermostat(call)
+
+        async def run():
+            answer = await self.press()
+            await asyncio.sleep(0.03)
+            return answer
+        answer = asyncio.run(run())
         self.assertEqual('climate.set_temperature', answer.data['ran'], answer.data)
         self.assertEqual(
             [('climate', 'set_temperature', {'temperature': 22.5, 'entity_id': 'climate.hall'})], calls)
+
+    def test_a_slow_thermostats_new_target_is_shown_at_once_and_quick_taps_add_up(self):
+        calls = []
+
+        async def run():
+            async def call(domain, service, data, **_):
+                calls.append(data['temperature'])
+            self.thermostat(call)
+            view = wall.WallValuesView(self.hass)
+            self.request.query = {'wait': '0'}
+            since = (await view.get(self.request, 'wall')).data['cursor']
+            self.request.query = {'wait': '5', 'since': since}
+            waiting = asyncio.create_task(view.get(self.request, 'wall'))
+            await asyncio.sleep(0.01)
+            self.session.calls.clear()
+            self.session.values = {'climate.s0.target': 'new'}
+            for _ in range(3):
+                self.assertEqual(200, (await self.press()).status)
+                await asyncio.sleep(0)
+            # The poll the panel holds wakes, and its card is drawn with the last target.
+            self.assertIn('v0.c0', (await waiting).data['cards'])
+            sent = self.session.calls[-1].json['states']['climate.hall']['attributes']['temperature']
+            self.assertEqual(23.5, sent)
+            await asyncio.sleep(0.03)
+        asyncio.run(run())
+        self.assertEqual([23.5], calls)
+
+    def test_who_may_not_set_a_thermostat_sees_no_new_target(self):
+        async def call(*_, **__):
+            self.fail('not to be called')
+        self.thermostat(call)
+        self.request['hass_user'].permissions.check_entity = lambda _, policy: policy is not wall.POLICY_CONTROL
+        self.assertEqual(403, asyncio.run(self.press()).status)
+        self.assertEqual({}, wall._wall(self.hass).pending._asked)
 
     def test_a_poll_dropped_while_it_resolves_leaves_the_change_to_the_next(self):
         """A panel drops the poll it holds when it is tapped, and Home Assistant cancels it."""

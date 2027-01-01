@@ -2,6 +2,8 @@ package ee.schimke.terrazzo.core.session
 
 import ee.schimke.ha.client.DashboardSummary
 import ee.schimke.ha.client.HaInstanceConfig
+import ee.schimke.ha.client.PhoneAnswer
+import ee.schimke.ha.client.PhoneCall
 import ee.schimke.ha.client.cache.OfflineCacheStore
 import ee.schimke.ha.client.customcards.CustomCardAnswer
 import ee.schimke.ha.client.customcards.CustomCardDesign
@@ -323,6 +325,15 @@ class CachedHaSession(
 
   override suspend fun registerSilentPush(webhookId: String, fcmToken: String, relayUrl: String) =
     terrazzo?.registerSilentPush(webhookId, fcmToken, relayUrl)
+
+  override suspend fun servePhone(
+    deviceId: String,
+    name: String,
+    report: suspend () -> JsonObject,
+    run: suspend (PhoneCall) -> PhoneAnswer,
+  ) {
+    terrazzo?.servePhone(deviceId, name, report, run)
+  }
 
   override suspend fun takeHeldNotifications(webhookId: String) =
     terrazzo?.takeHeldNotifications(webhookId).orEmpty()
