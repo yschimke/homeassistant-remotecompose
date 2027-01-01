@@ -207,7 +207,8 @@ impl WallClient {
             self.say("can't reach Home Assistant".into());
             return self.back_off();
         }
-        self.failures = 0;
+        // This says nothing about the rest: with each failure to get that the panel reports again, so
+        // the failures aren't over until the rest works.
         let answer = serde_json::from_slice::<Reported>(body).ok();
         let Some(answer) = answer.filter(|_| status == 200) else {
             // An older integration, or a guest who may only look. All else works.
