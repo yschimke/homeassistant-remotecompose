@@ -117,6 +117,10 @@ impl Picker {
         })
     }
 
+    pub(crate) fn page(&self) -> usize {
+        self.page
+    }
+
     fn turn(&mut self, forward: bool) -> Picked {
         let page = if forward {
             self.page.saturating_add(1)
@@ -131,8 +135,9 @@ impl Picker {
         Picked::Turned
     }
 
-    /// Takes the next touch, in dp. A finger does what is under it when it goes up where it came down.
-    pub(crate) fn follow(&mut self, touch: TouchEvent) -> Picked {
+    /// Takes the next touch, in dp. A finger does what is under it when it goes up where it came down,
+    /// unless it `is_late`: then it can only turn the page.
+    pub(crate) fn follow(&mut self, touch: TouchEvent, is_late: bool) -> Picked {
         self.since = None;
         match touch.phase {
             TouchPhase::Down => {
@@ -153,7 +158,7 @@ impl Picker {
         if across.abs() >= SWIPE && across.abs() > down.abs() {
             return self.turn(across < 0.0);
         }
-        if across.abs().max(down.abs()) > SLOP {
+        if is_late || across.abs().max(down.abs()) > SLOP {
             return Picked::Kept;
         }
         let [width, height] = self.size;

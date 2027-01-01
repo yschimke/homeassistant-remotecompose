@@ -1006,3 +1006,90 @@ fn the_bar_stays_through_another_style() {
     show_at(&mut on, 60_000);
     assert!(has_button(&on.1));
 }
+
+/// A tap that the panel takes late.
+fn tap_at(panel: &mut WallPanel<Rgb565>, (x, y): (f32, f32), at: u64) {
+    for phase in [TouchPhase::Down, TouchPhase::Up] {
+        panel.touch_at(rc_player::TouchEvent { phase, x, y }, Some(at));
+    }
+}
+
+#[test]
+fn taps_on_a_button_count_while_the_page_above_is_drawn() {
+    let (mut panel, mut screen) = started(3);
+    panel.shown(0);
+    tap_at(&mut panel, FREE, 10);
+    // It isn't on the glass before it is drawn, so this was a tap on the card.
+    tap_at(&mut panel, (372.0, 376.0), 20);
+    assert_eq!(panel.client().screen(), Some("s0"));
+    draw(&mut panel, &mut screen, 100);
+    panel.shown(200);
+    tap_at(&mut panel, (372.0, 376.0), 190);
+    assert_eq!(panel.client().screen(), Some("s0"));
+    tap_at(&mut panel, (372.0, 376.0), 210);
+    tap_at(&mut panel, (372.0, 376.0), 220);
+    assert_eq!(panel.client().screen(), Some("s2"));
+    // But not what is above it.
+    draw(&mut panel, &mut screen, 300);
+    panel.shown(1400);
+    tap_at(&mut panel, (80.0, 50.0), 1000);
+    assert!(!matches!(panel.step(), Step::Request(request) if request.method == Method::Post));
+    tap_at(&mut panel, (80.0, 50.0), 1500);
+    assert!(posted(&mut panel).0.contains("/actions/"));
+}
+
+#[test]
+fn a_tap_on_a_bar_that_has_gone_is_not_one_on_the_card_under_it() {
+    let document = controls();
+    // The last of the button is where the bar was.
+    let size = Size::new(400, 90);
+    let mut panel = panel(size, &[(&document[..], "{}")]);
+    let mut screen = Screen::new(400, 90);
+    draw(&mut panel, &mut screen, 0);
+    panel.shown(0);
+    tap_at(&mut panel, (300.0, 10.0), 10);
+    draw(&mut panel, &mut screen, 100);
+    panel.shown(100);
+    draw(&mut panel, &mut screen, 5100);
+    panel.shown(5200);
+    tap_at(&mut panel, (80.0, 60.0), 5190);
+    assert!(!panel.is_waiting());
+    tap_at(&mut panel, (80.0, 60.0), 5210);
+    assert!(panel.is_waiting());
+}
+
+#[test]
+fn a_late_finger_does_not_move_a_slider_but_turns_the_page() {
+    let (mut panel, mut screen) = started(3);
+    panel.shown(0);
+    panel.page(true);
+    draw(&mut panel, &mut screen, 100);
+    panel.shown(1000);
+    let red = color(0xFF_0000);
+    assert!(at(&screen, 40, 150) == red && at(&screen, 240, 150) != red);
+    tap_at(&mut panel, (300.0, 150.0), 500);
+    draw(&mut panel, &mut screen, 1100);
+    assert_ne!(at(&screen, 240, 150), red);
+    for (phase, x) in [
+        (TouchPhase::Down, 300.0),
+        (TouchPhase::Drag, 200.0),
+        (TouchPhase::Up, 200.0),
+    ] {
+        panel.touch_at(rc_player::TouchEvent { phase, x, y: 150.0 }, Some(500));
+    }
+    assert_eq!(panel.client().screen(), Some("s2"));
+}
+
+#[test]
+fn a_style_is_picked_only_from_the_page_of_the_list_that_is_on_the_glass() {
+    let mut on = picking();
+    on.0.shown(200);
+    tap_at(&mut on.0, NEXT, 210);
+    tap_at(&mut on.0, CLASSIC, 220);
+    show_at(&mut on, 300);
+    on.0.shown(600);
+    tap_at(&mut on.0, CLASSIC, 500);
+    assert_eq!(on.0.picked_style(), None);
+    tap_at(&mut on.0, CLASSIC, 610);
+    assert!(on.0.picked_style().is_some());
+}

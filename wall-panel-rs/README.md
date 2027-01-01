@@ -64,6 +64,8 @@ Nothing on the screen is there only for this, unless you pin the bar: cards have
 - On a slider or something that scrolls, a finger drags that. There a swipe starts within 24 dp of the
   edge of the screen.
 - **A tap** does what the card says, and **a finger held** on a card opens its details.
+- A touch counts from where and when it began, also while a page is being drawn, which can take over a
+  second. A tap meant for the page before does nothing, while a swipe still turns the page.
 - **A tap on nothing**, such as the space between cards or a card without an action, shows a bar for
   5 seconds. It has the view's name, which screen this is of how many, and buttons for back (where there
   is a way back), a pin, the card style, previous and next. Arrows at the sides show
