@@ -41,9 +41,13 @@ import kotlinx.serialization.json.contentOrNull
  *
  * Every other card of a screen is captured as part of the screen's own design; a published one is
  * already a document, so the screen is captured with room for it and it is put there
- * ([PlacedDesigns]).
+ * ([PlacedDesigns]). So is a device design of the library (`pack:<name>`) that a card on the screen
+ * is set to.
  */
 object OwnDesigns {
+  /** What the ids of the library's device designs start with. */
+  private const val PACK_PREFIX = "pack:"
+
   /** One design the host's account has: its manifest [entry], and its bytes when they were sent. */
   class Offered(val entry: DesignEntry, val data: ByteArray? = null)
 
@@ -86,7 +90,8 @@ object OwnDesigns {
     stored: (String) -> ByteArray?,
     keepsSent: Boolean,
   ): Outcome? {
-    if (request.ownDesigns.isEmpty()) return null
+    val packs = packDesigns(request.card, generator.library())
+    if (request.ownDesigns.isEmpty() && packs.isEmpty()) return null
     if (keepsSent) request.ownDesigns.forEach(::keep)
     val snapshot = HaSnapshot(states = request.states, history = request.history)
     val own = mutableListOf<Own>()
@@ -96,7 +101,7 @@ object OwnDesigns {
       // A card's own design is found by its config alone, as the apps have it.
       val config = CardConfig(type = type, raw = JsonObject(card - "design_id"))
       val designId = card["design_id"]?.primitiveOrNull?.contentOrNull ?: chosen
-      val entry = designId?.let { entryFor(it, config, snapshot, request) }
+      val entry = designId?.let { entryFor(it, config, snapshot, request, packs) }
       if (entry != null) {
         val room = PlacedDesignCardConverter.card(own.size, slotsOf(config))
         own += Own(own.size, config, entry, slot)
@@ -120,7 +125,7 @@ object OwnDesigns {
         .map { it.entry.sha256 }
         .distinct()
         .associateWith { sha ->
-          stored(sha) ?: sent(sha)
+          stored(sha) ?: sent(sha) ?: generator.library().blob(sha)
         }
     blobs
       .filterValues { it == null }
@@ -158,6 +163,29 @@ object OwnDesigns {
   private fun slotsOf(card: CardConfig): List<String> = CardDesignSlots.slotEntities(card).orEmpty()
 
   /**
+   * The [library]'s entries of the device designs (`pack:<name>`) that cards in [card] are set to.
+   * One card alone is resolved with its design as any other (`CardResolve.resolveChosen`); on a
+   * screen of several each has to be put in its place, as a person's own is.
+   */
+  private fun packDesigns(card: JsonObject, library: DesignLibrary): List<DesignEntry> {
+    val ids = mutableSetOf<String>()
+    fun find(cards: JsonElement?) {
+      for (child in (cards as? JsonArray).orEmpty()) {
+        val obj = child as? JsonObject ?: continue
+        obj["design_id"]
+          ?.primitiveOrNull
+          ?.contentOrNull
+          ?.takeIf { it.startsWith(PACK_PREFIX) }
+          ?.let(ids::add)
+        find(obj["cards"])
+      }
+    }
+    find(card["cards"])
+    return if (ids.isEmpty()) emptyList()
+    else library.designs.map { it.entry }.filter { it.designId in ids }
+  }
+
+  /**
    * The entry of [designId] that draws [card], as the apps pick it (`DesignsById.find`): one for
    * the card as it is, else for another state of its entity, else in another card style.
    */
@@ -166,11 +194,11 @@ object OwnDesigns {
     card: CardConfig,
     snapshot: HaSnapshot,
     request: ResolveRequest,
+    packs: List<DesignEntry>,
   ): DesignEntry? {
     val offered =
-      request.ownDesigns
-        .map { it.entry }
-        .filter { it.designId == designId && !it.revoked && it.device == null }
+      (request.ownDesigns.map { it.entry }.filter { it.device == null } + packs)
+        .filter { it.designId == designId && !it.revoked }
         .filter { it.key.surface == DesignSurface.MobileApp && it.slots == slotsOf(card).size }
     if (offered.isEmpty()) return null
     val key =

@@ -168,6 +168,7 @@ fn another_view_size_or_home_is_not_shown() {
     assert!(!other(|c| c.view = 1));
     assert!(!other(|c| c.scale = 2.0));
     assert!(!other(|c| c.font_scale = 1.5));
+    assert!(!other(|c| c.layout = "rich".into()));
     assert!(!other(|c| c.dark = false));
     let before = live();
     let saved = before.saved(HOME).unwrap();

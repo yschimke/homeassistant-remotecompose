@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import ee.schimke.composeai.rccreation.compose.layout.RemoteBox
 import ee.schimke.composeai.rccreation.compose.modifier.RemoteModifier
 import ee.schimke.composeai.rccreation.compose.modifier.background
 import ee.schimke.composeai.rccreation.compose.modifier.border
@@ -77,6 +78,20 @@ fun cardChrome(
       HaHostColors.variable("ha-card-border-color", palette.divider)
     } else border
   return clipped.border(borderDp.rdp, edge, shape)
+}
+
+/**
+ * A card's surface ([cardChrome] in its theme's colours) around [content], for a host that gives a
+ * card a place of its own size: the surface fills the place, whatever the card draws in it. Turn
+ * the card's own chrome off inside it ([ProvideCardChrome]).
+ */
+@Composable
+fun RemoteHaCardSurface(
+  modifier: RemoteModifier = RemoteModifier,
+  content: @Composable () -> Unit,
+) {
+  val theme = haTheme()
+  RemoteBox(modifier.then(cardChrome(theme.cardBackground, theme.divider))) { content() }
 }
 
 /** The light falling across a painted-metal panel: highlight at the top, shade at the bottom. */

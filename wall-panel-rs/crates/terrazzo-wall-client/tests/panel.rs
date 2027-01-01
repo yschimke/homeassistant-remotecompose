@@ -3,7 +3,7 @@
     clippy::panic,
     reason = "a test stops at the first request it did not expect"
 )]
-use terrazzo_wall_client::{Config, Event, Method, Step, Value, WallClient};
+use terrazzo_wall_client::{COMPACT, Config, Event, Method, RICH, Step, Value, WallClient};
 
 const DASHBOARDS: &str = r#"{"dashboards": [
   {"url_path": "lovelace", "title": "Overview", "default": false},
@@ -671,6 +671,21 @@ fn a_font_scale_asks_for_larger_text_on_the_same_screen() {
         };
         let display = format!("&density=1&font_scale={asked}&width=533&height=320&");
         assert!(request.path.contains(&display), "{}", request.path);
+    }
+}
+
+#[test]
+fn a_rich_layout_is_asked_for_and_a_compact_one_goes_unsaid() {
+    for (layout, asked) in [(COMPACT, None), (RICH, Some("&layout=rich"))] {
+        let mut client = loaded(Config {
+            layout: layout.into(),
+            ..config()
+        });
+        let Step::Request(request) = client.step() else {
+            panic!("waits")
+        };
+        let said = request.path.find("&layout=").map(|at| &request.path[at..]);
+        assert_eq!(said, asked, "{}", request.path);
     }
 }
 
