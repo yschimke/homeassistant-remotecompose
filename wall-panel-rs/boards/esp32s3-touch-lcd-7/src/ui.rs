@@ -18,7 +18,7 @@ use rc_device::{Board, MonoFonts};
 use terrazzo_wall_client::{Config, Method, Request, Saver, Step};
 use terrazzo_wall_frames::{Finger, Sender};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
-use terrazzo_wall_remote::{CardError, Display, LeftOut, Trouble};
+use terrazzo_wall_remote::{CardError, Display, LeftOut, Slip, Trouble};
 use terrazzo_wall_slots::screen::{Screen as Watched, Seen};
 
 use crate::ahead::Spares;
@@ -558,6 +558,20 @@ impl Glass {
             }
             self.display.resyncs = self.display.resyncs.saturating_add(stats.resyncs);
             self.display.resync_at_ms = now;
+            if let Some(slip) = stats.slip {
+                // The clock has 240 cycles a microsecond.
+                let slip = Slip {
+                    at_ms: now,
+                    wait_us: slip.wait_cycles / 240,
+                    at: slip.at,
+                    from: slip.from,
+                    copy_us: slip.refill_cycles / 240,
+                };
+                self.display.slips.rotate_right(1);
+                if let Some(newest) = self.display.slips.first_mut() {
+                    *newest = Some(slip);
+                }
+            }
         }
         let is_steady = self.screen.is_steady(now);
         life::screen(is_steady);

@@ -97,3 +97,72 @@ fn a_damaged_count_or_text_is_read_without_harm() {
     log.start("b");
     assert!(log.build(Run::Last).count() <= 32);
 }
+
+#[test]
+fn a_line_is_written_a_few_bytes_at_a_time() {
+    let memory = memory(0);
+    let log = Log::new(&memory);
+    log.start("a");
+    let words = || {
+        memory
+            .iter()
+            .map(|word| word.load(Relaxed))
+            .collect::<Vec<_>>()
+    };
+    let most = core::cell::Cell::new(0);
+    for i in 0..50 {
+        let long = "x".repeat(i * 20);
+        log.line_in(7, format_args!("{i} {long}"), |work| {
+            let before = words();
+            work();
+            let changed = before.iter().zip(words()).filter(|(a, b)| *a != b).count();
+            most.set(most.get().max(changed));
+        });
+    }
+    assert!((1..=5).contains(&most.get()), "{} words", most.get());
+}
+
+#[test]
+fn lines_of_two_writers_stay_whole() {
+    let memory = memory(0);
+    let log = Log::new(&memory);
+    log.start("a");
+    let is_within = core::cell::Cell::new(false);
+    // Another line comes between each two pieces of this one.
+    log.line_in(1, format_args!("{}", "one ".repeat(12)), |work| {
+        work();
+        if !is_within.replace(true) {
+            log.line(2, format_args!("{}", "two ".repeat(12)));
+            is_within.set(false);
+        }
+    });
+    let text = text(log, Run::This);
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(
+        lines.first().unwrap().trim_end(),
+        format!("0.001 {}", "one ".repeat(12)).trim_end()
+    );
+    assert!(lines.len() > 3);
+    for line in lines.iter().skip(1) {
+        assert_eq!(
+            line.trim_end(),
+            format!("0.002 {}", "two ".repeat(12)).trim_end()
+        );
+    }
+}
+
+#[test]
+fn a_line_that_gets_shorter_while_it_is_written_ends_where_it_was_to() {
+    struct Shrinks(core::cell::Cell<usize>);
+    impl core::fmt::Display for Shrinks {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str(&"z".repeat(self.0.replace(3)))
+        }
+    }
+    let memory = memory(0);
+    let log = Log::new(&memory);
+    log.start("a");
+    log.line(1, format_args!("{}", Shrinks(core::cell::Cell::new(9))));
+    log.line(1, format_args!("next"));
+    assert_eq!(text(log, Run::This), "0.001 zzz      \n0.001 next\n");
+}
