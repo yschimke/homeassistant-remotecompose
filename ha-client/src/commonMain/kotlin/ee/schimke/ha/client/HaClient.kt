@@ -667,7 +667,8 @@ class HaClient(
 
   /** Answers the call [callId] that [phoneCalls] delivered to [deviceId]. */
   suspend fun answerPhoneCall(deviceId: String, callId: String, answer: PhoneAnswer) {
-    runCommand("terrazzo/phone/result") {
+    // Answered with no result: awaitCommand, since runCommand reads a null result as an object.
+    awaitCommand("terrazzo/phone/result") {
       put("device_id", deviceId)
       put("call_id", callId)
       when (answer) {
