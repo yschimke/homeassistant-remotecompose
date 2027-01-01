@@ -257,7 +257,7 @@ dependencies = [
 [[package]]
 name = "rc-codec"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=4c1804dd8c2216668226b95604655dd3d841f213#4c1804dd8c2216668226b95604655dd3d841f213"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=1ee8719e2a034f1f9b27e817a95317e9d5b94af7#1ee8719e2a034f1f9b27e817a95317e9d5b94af7"
 dependencies = [
  "thiserror",
 ]
@@ -265,7 +265,7 @@ dependencies = [
 [[package]]
 name = "rc-device"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=4c1804dd8c2216668226b95604655dd3d841f213#4c1804dd8c2216668226b95604655dd3d841f213"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=1ee8719e2a034f1f9b27e817a95317e9d5b94af7#1ee8719e2a034f1f9b27e817a95317e9d5b94af7"
 dependencies = [
  "embedded-graphics",
  "embedded-io",
@@ -277,7 +277,7 @@ dependencies = [
 [[package]]
 name = "rc-link"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=4c1804dd8c2216668226b95604655dd3d841f213#4c1804dd8c2216668226b95604655dd3d841f213"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=1ee8719e2a034f1f9b27e817a95317e9d5b94af7#1ee8719e2a034f1f9b27e817a95317e9d5b94af7"
 dependencies = [
  "embedded-io",
  "thiserror",
@@ -286,7 +286,7 @@ dependencies = [
 [[package]]
 name = "rc-player"
 version = "0.1.0"
-source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=4c1804dd8c2216668226b95604655dd3d841f213#4c1804dd8c2216668226b95604655dd3d841f213"
+source = "git+https://gitlab.com/yschimke/remotecompose-rs?rev=1ee8719e2a034f1f9b27e817a95317e9d5b94af7#1ee8719e2a034f1f9b27e817a95317e9d5b94af7"
 dependencies = [
  "embedded-graphics",
  "libm",
