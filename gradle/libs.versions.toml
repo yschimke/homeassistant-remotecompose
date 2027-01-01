@@ -187,6 +187,8 @@ rc-player-protocol = { module = "ee.schimke.composeai:rc-player-protocol" }
 # are written against and captured with on every target. It brings `rc-creation-expression` and
 # `rc-creation-writer`; `rc-creation-foundation` holds `RemoteBasicIcon` and the other basics.
 rc-creation-compose = { module = "ee.schimke.composeai:rc-creation-compose" }
+# What of it needs Compose UI: `ImageVector`, `Color`, `TextStyle` and the rest to their remote types.
+rc-creation-compose-ui = { module = "ee.schimke.composeai:rc-creation-compose-ui" }
 rc-creation-foundation = { module = "ee.schimke.composeai:rc-creation-foundation" }
 # The capture profiles for a launcher and a Wear widget (`RcCaptureProfiles`), on that API.
 rc-widget-creation = { module = "ee.schimke.composeai:rc-widget-creation" }

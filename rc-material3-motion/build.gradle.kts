@@ -31,6 +31,7 @@ kotlin {
     commonMain.dependencies {
       api(project.dependencies.platform(libs.rc.players.bom))
       api(libs.rc.creation.compose)
+      api(libs.rc.creation.compose.ui)
       implementation(libs.cmp.runtime)
       implementation(libs.cmp.ui)
     }

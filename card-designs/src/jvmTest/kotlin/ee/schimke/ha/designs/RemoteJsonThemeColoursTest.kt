@@ -75,6 +75,7 @@ private fun drawn(token: String): Pair<String?, String> {
   val bytes = runBlocking {
     captureCommonRemoteDocument(
       creationDisplayInfo = RemoteCreationDisplayInfo(16, 16, 160),
+      encodePng = null,
       content = {
         val colour =
           requireNotNull(

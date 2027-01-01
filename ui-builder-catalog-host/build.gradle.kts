@@ -60,6 +60,7 @@ dependencies {
   implementation(libs.rc.player.compose)
   // The creation API the packaged cards are written against and captured with.
   implementation(libs.rc.creation.compose)
+  implementation(libs.rc.creation.compose.ui)
   implementation(libs.rc.creation.foundation)
   implementation(libs.rc.widget.creation)
   implementation(libs.rc.player.edit)
