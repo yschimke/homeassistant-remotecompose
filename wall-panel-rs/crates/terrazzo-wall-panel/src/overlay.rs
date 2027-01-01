@@ -236,6 +236,11 @@ impl Overlay {
         }
     }
 
+    /// Whether the finger came down on a button.
+    pub(crate) fn is_pressed(&self) -> bool {
+        matches!(self.finger, Finger::Button(_))
+    }
+
     /// The finger has done something that is no tap.
     pub(crate) fn forget(&mut self) {
         self.finger = Finger::Up;

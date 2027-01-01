@@ -8,6 +8,11 @@
 //! held on. A tap on nothing shows where the panel is and can go, and what can be tapped. The bar of
 //! that can stay, with the document in the room above it.
 //!
+//! A frame can take a second, and the finger doesn't wait for it. So that a swipe meanwhile isn't
+//! taken for a tap where it ends, a host reads touches in another task, which leaves them in
+//! [`Touches`], and passes them on with their time. What was aimed at a page that is gone by then does
+//! nothing, but for a swipe.
+//!
 //! The document is laid out at the screen's size in dp, and drawn [`Config::scale`] times as large.
 //! The frame, a touch and all else the host sees are in the screen's pixels.
 #![no_std]
@@ -18,12 +23,14 @@ mod ahead;
 mod bench;
 mod drawn;
 mod fonts;
+mod glass;
 mod hold;
 mod overlay;
 mod picker;
 mod pictures;
 mod swipe;
 mod touchable;
+mod touches;
 mod values;
 
 use alloc::format;
@@ -47,6 +54,7 @@ pub use ahead::Prepared;
 pub use bench::Change;
 use drawn::Drawn;
 pub use fonts::{CHARACTERS, PanelFonts};
+use glass::{Face, Glass};
 use hold::Hold;
 use overlay::{BAR, Bar, Button, Overlay};
 use picker::{Picked, Picker};
@@ -54,6 +62,7 @@ pub use pictures::DecodedPicture;
 use pictures::Pictures;
 use swipe::{Swipe, Touched};
 use touchable::{Takes, Touchable, is_in};
+pub use touches::{Seen, Touches};
 use values::Slots;
 
 /// The host action our documents run. What it carries goes to the server as it is.
@@ -140,6 +149,11 @@ pub struct WallPanel<C> {
     playing: Option<Playing<C>>,
     swipe: Swipe,
     hold: Hold,
+    /// The finger came down on what isn't there any more, or nobody knows where. It can only swipe.
+    is_late: bool,
+    glass: Glass,
+    /// Counts the documents shown.
+    documents: u32,
     overlay: Overlay,
     /// The list of styles, while it is open. The document waits behind it.
     picker: Option<Picker>,
@@ -200,6 +214,9 @@ impl<C: PanelColor> WallPanel<C> {
             playing: None,
             swipe: Swipe::No,
             hold: Hold::No,
+            is_late: false,
+            glass: Glass::default(),
+            documents: 0,
             overlay,
             picker: None,
             picked: None,
@@ -414,35 +431,76 @@ impl<C: PanelColor> WallPanel<C> {
         }
     }
 
-    /// Takes what the finger did, in pixels.
+    /// What can be touched from now on, once it is drawn.
+    fn face(&self) -> Face {
+        Face {
+            document: self.documents,
+            picker: self.picker.as_ref().map(Picker::page),
+            has_bar: self.overlay.has_bar(),
+        }
+    }
+
+    /// Takes that what the last [`draw`](Self::draw) left is on the glass, `at` this time in
+    /// milliseconds or since longer. For a host that passes touches on with their time.
+    pub fn shown(&mut self, at: u64) {
+        self.glass.shows(self.face(), at);
+    }
+
+    /// Takes what the finger does now, in pixels.
     pub fn touch(&mut self, touch: TouchEvent) {
+        self.follow(touch, None, false);
+    }
+
+    /// The same for what it did at a time that [`shown`](Self::shown) tells of too, such as while a
+    /// frame was drawn. A finger that came down before what is now in its place was on the glass can
+    /// only swipe, and so can one that came down nobody knows where: that is `None`.
+    pub fn touch_at(&mut self, touch: TouchEvent, at: Option<u64>) {
+        let [_, height] = self.size_dp();
+        let y = touch.y / self.scale;
+        let is_late = at.is_none_or(|at| self.glass.is_late(self.face(), y, height, at));
+        self.follow(touch, at, is_late);
+    }
+
+    fn follow(&mut self, touch: TouchEvent, at: Option<u64>, is_late: bool) {
         self.client.touched();
         let touch = TouchEvent {
             x: touch.x / self.scale,
             y: touch.y / self.scale,
             ..touch
         };
+        if touch.phase == TouchPhase::Down {
+            self.is_late = is_late;
+            if is_late {
+                self.overlay.forget();
+            }
+        }
         if let Some(picker) = &mut self.picker {
-            let picked = picker.follow(touch);
+            let picked = picker.follow(touch, self.is_late);
             return self.pick(picked);
         }
         let size = self.size_dp();
         let [width, _] = size;
-        let is_on_bar = match self.overlay.follow(touch, size) {
-            overlay::Touched::Kept => return,
-            overlay::Touched::Button(button) => return self.press(button),
-            overlay::Touched::Bar => true,
-            overlay::Touched::Card => false,
+        // A button is still there when the page above it has turned.
+        let can_only_swipe = if self.is_late && !self.overlay.is_pressed() {
+            self.overlay.forget();
+            true
+        } else {
+            match self.overlay.follow(touch, size) {
+                overlay::Touched::Kept => return,
+                overlay::Touched::Button(button) => return self.press(button),
+                overlay::Touched::Bar => true,
+                overlay::Touched::Card => false,
+            }
         };
-        if touch.phase == TouchPhase::Down {
+        if touch.phase == TouchPhase::Down && !self.is_late {
             self.is_stale |= self.overlay.hide();
         }
-        if !is_on_bar && !self.hold.follow(touch) {
+        if !can_only_swipe && !self.hold.follow(touch, at) {
             return;
         }
         let (playing, is_saved) = (&self.playing, self.client.is_saved());
         let is_dragging = || {
-            let playing = playing.as_ref().filter(|_| !is_on_bar && !is_saved);
+            let playing = playing.as_ref().filter(|_| !can_only_swipe && !is_saved);
             playing.is_some_and(|playing| {
                 playing.touchable.follows_all || playing.takes(touch, |what| what != Takes::Tap)
             })
@@ -450,7 +508,7 @@ impl<C: PanelColor> WallPanel<C> {
         match self.swipe.follow(touch, width, is_dragging) {
             Touched::Kept => {}
             Touched::Page { forward } => self.page(forward),
-            Touched::Card(_) if is_on_bar => {}
+            Touched::Card(_) if can_only_swipe => {}
             // What was saved may not be so any more, so no card takes a tap. The line says that it
             // isn't connected.
             Touched::Card(_) if is_saved => {
@@ -760,6 +818,8 @@ impl<C: PanelColor> WallPanel<C> {
         if matches!(self.hold, Hold::Maybe(..)) {
             self.hold = Hold::No;
         }
+        self.is_late = true;
+        self.documents = self.documents.wrapping_add(1);
         self.playing = None;
         self.is_stale = true;
         self.turned = None;

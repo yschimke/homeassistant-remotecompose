@@ -649,3 +649,94 @@ fn a_screen_drawn_ahead_is_the_same_as_one_that_is_not() {
         }
     }
 }
+
+/// Two cards, the first on the glass since 1000 ms.
+fn two_on_the_glass() -> (WallPanel<Rgb565>, Screen) {
+    let tile = (&design("tile")[..], &values("tile")[..]);
+    let mut panel = panel(TILE, &[tile, tile]);
+    let mut screen = Screen::new(400, 56);
+    draw(&mut panel, &mut screen, 900);
+    panel.shown(1000);
+    (panel, screen)
+}
+
+fn touch_at(panel: &mut WallPanel<Rgb565>, phase: TouchPhase, x: f32, at: Option<u64>) {
+    panel.touch_at(rc_player::TouchEvent { phase, x, y: 5.0 }, at);
+}
+
+fn tap_at(panel: &mut WallPanel<Rgb565>, at: Option<u64>) {
+    touch_at(panel, TouchPhase::Down, 200.0, at);
+    touch_at(panel, TouchPhase::Up, 200.0, at);
+}
+
+#[test]
+fn a_tap_on_what_is_on_the_glass_is_one_however_late_it_is_taken() {
+    let (mut panel, mut screen) = two_on_the_glass();
+    // The next frames change nothing of where things are.
+    draw(&mut panel, &mut screen, 5000);
+    panel.shown(5000);
+    tap_at(&mut panel, Some(1200));
+    assert!(posted(&mut panel).0.contains("/actions/"));
+}
+
+#[test]
+fn a_tap_on_the_page_before_does_nothing_on_the_next() {
+    let (mut panel, mut screen) = two_on_the_glass();
+    panel.page(true);
+    // Before it is drawn, as it is drawn, and once it is there.
+    tap_at(&mut panel, Some(1100));
+    draw(&mut panel, &mut screen, 1100);
+    tap_at(&mut panel, Some(1300));
+    panel.shown(2400);
+    tap_at(&mut panel, Some(1500));
+    draw(&mut panel, &mut screen, 2500);
+    assert!(!matches!(panel.step(), Step::Request(request) if request.method == Method::Post));
+    tap_at(&mut panel, Some(2500));
+    assert!(posted(&mut panel).0.contains("/actions/"));
+}
+
+#[test]
+fn a_finger_found_somewhere_can_swipe_but_not_tap_or_hold() {
+    let (mut panel, mut screen) = two_on_the_glass();
+    tap_at(&mut panel, None);
+    assert!(!panel.is_waiting());
+    touch_at(&mut panel, TouchPhase::Down, 200.0, None);
+    draw(&mut panel, &mut screen, 2000);
+    draw(&mut panel, &mut screen, 4000);
+    assert!(!panel.is_waiting());
+    touch_at(&mut panel, TouchPhase::Drag, 100.0, Some(4010));
+    assert_eq!(panel.client().position(), (1, 2));
+}
+
+#[test]
+fn swipes_during_a_long_frame_all_turn_the_page() {
+    let (mut panel, _) = two_on_the_glass();
+    for (from, to, at) in [(390.0, 200.0, 1), (10.0, 200.0, 0), (390.0, 200.0, 1)] {
+        touch_at(&mut panel, TouchPhase::Down, from, Some(1100));
+        touch_at(&mut panel, TouchPhase::Drag, to, Some(1200));
+        touch_at(&mut panel, TouchPhase::Up, to, Some(1200));
+        assert_eq!(panel.client().position(), (at, 2));
+    }
+    assert!(!matches!(panel.step(), Step::Request(request) if request.method == Method::Post));
+}
+
+#[test]
+fn a_page_that_comes_under_a_finger_is_not_tapped() {
+    let (mut panel, mut screen) = two_on_the_glass();
+    touch_at(&mut panel, TouchPhase::Down, 200.0, Some(1100));
+    panel.page(true);
+    draw(&mut panel, &mut screen, 1200);
+    panel.shown(1300);
+    touch_at(&mut panel, TouchPhase::Up, 200.0, Some(1400));
+    assert!(!matches!(panel.step(), Step::Request(request) if request.method == Method::Post));
+}
+
+#[test]
+fn a_finger_is_held_from_when_it_came_down() {
+    let (mut panel, mut screen) = two_on_the_glass();
+    touch_at(&mut panel, TouchPhase::Down, 200.0, Some(1100));
+    draw(&mut panel, &mut screen, 1590);
+    assert!(!panel.is_waiting(), "too soon");
+    draw(&mut panel, &mut screen, 1600);
+    assert!(posted(&mut panel).0.contains("/details/"));
+}

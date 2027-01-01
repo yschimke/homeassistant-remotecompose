@@ -66,6 +66,7 @@ mod remote;
 mod second_core;
 mod stage;
 mod tls;
+mod touches;
 mod ui;
 mod wifi;
 
@@ -197,6 +198,9 @@ async fn main(spawner: Spawner) {
         );
     }
 
+    if mode == Mode::Normal {
+        touches::start(peripherals.FROM_CPU_INTR3);
+    }
     if mode == Mode::Normal
         && let Ok(keep) = keep::write(life)
     {

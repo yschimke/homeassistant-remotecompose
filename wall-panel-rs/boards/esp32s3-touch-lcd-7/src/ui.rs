@@ -31,9 +31,10 @@ use crate::net::{self, GIVE_UP, NEWS, News, REQUESTS, WHERE};
 use crate::remote::{self, ASKS, Ask, DONE, Done, Shown};
 use crate::second_core;
 use crate::stage::Stage;
+use crate::touches;
 use crate::wifi;
 
-/// How often to look for a finger, which is as often as the controller does.
+/// How often to look whether a finger did something.
 const TOUCH: Duration = Duration::from_millis(10);
 /// How often to tell the panel's own server what is on.
 const TELL: Duration = Duration::from_millis(500);
@@ -95,6 +96,9 @@ async fn board(parts: Parts) -> Lcd7 {
 #[embassy_executor::task]
 pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Option<Pages>) {
     let mut board = board(parts).await;
+    if let Some(reader) = board.take_touch() {
+        touches::READER.signal(reader);
+    }
     {
         // What of a draw is only writing pixels: each one starts with this.
         let begun = Instant::now();
@@ -138,12 +142,12 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     Stage::Draw.begin();
     loop {
         life::alive();
-        while let Some(touch) = board.touch() {
-            is_down = !matches!(touch.phase, TouchPhase::Up | TouchPhase::Cancel);
+        while let Some(seen) = touches::take() {
+            is_down = !matches!(seen.touch.phase, TouchPhase::Up | TouchPhase::Cancel);
             keep::touched(is_down);
             still_since = Instant::now();
-            watcher.touched(is_down, touch.x, touch.y);
-            panel.touch(touch);
+            watcher.touched(is_down, seen.touch.x, seen.touch.y);
+            panel.touch_at(seen.touch, seen.at);
         }
         if let Some(style) = panel.picked_style() {
             log!("card style: {style} from now on");
@@ -206,6 +210,9 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
                 }
                 Err(error) => glass.missed(&error),
             }
+        }
+        if !is_unshown {
+            panel.shown(Instant::now().as_millis());
         }
         // Later than the first frame, so that all of the screens are here.
         #[cfg(feature = "bench-at-start")]
