@@ -62,7 +62,7 @@ fun RemoteHaOverlayButton(
     heightDp
       .isGreaterThanOrEqualTo(LabelMinHeightDp.rf)
       .and(widthDp.isGreaterThanOrEqualTo(LabelMinWidthDp.rf))
-  val labelDp = labelled.select(LabelLineDp.rf, 0f.rf)
+  val labelDp = labelled.select(textHeight(LabelLineDp), 0f.rf)
   val glyphDp = rMin(rMin(widthDp, heightDp - labelDp) * GlyphShare, MaxGlyphDp.rf)
   val clickable = action?.let { modifier.haClickable(it, label.rs) } ?: modifier
   RemoteBox(

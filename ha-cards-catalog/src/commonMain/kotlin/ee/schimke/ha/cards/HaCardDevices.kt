@@ -67,6 +67,7 @@ import ee.schimke.ha.rc.components.haMotion
 import ee.schimke.ha.rc.components.haTextStyle
 import ee.schimke.ha.rc.components.haValueWeight
 import ee.schimke.ha.rc.components.immediateSwap
+import ee.schimke.ha.rc.components.textHeight
 import ee.schimke.ha.rc.components.toDecimalRemoteString
 import ee.schimke.ha.rc.components.toRemoteAction
 import kotlin.math.PI
@@ -749,6 +750,14 @@ private fun Placed(
  *   between them; a cell with no room for them has the state, the set point and the name as text.
  */
 private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
+  // What text takes, which grows with the font scale. The set point's size is its line's.
+  private val nameLineDp = textHeight(NameLineDp)
+  private val stateLineDp = textHeight(StateLineDp)
+  private val faceLineDp = textHeight(FaceLineDp)
+  private val sideNameDp = nameLineDp + SideNameGapDp
+  private val textBlockDp = stateLineDp + TargetLineDp + nameLineDp + 1f
+  private val briefBlockDp = nameLineDp + TargetLineDp + 2f
+
   private val pad = remoteMin(12f.rf, remoteMin(w, h) * 0.06f)
   private val iw = w - pad * 2f
   private val ih = h - pad * 2f
@@ -760,12 +769,12 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
       .isGreaterThanOrEqualTo((MinKeyDp + 10f + 104f).rf)
       .and(iw.isGreaterThanOrEqualTo(LabelledDialDp.rf))
   private val stackNameLine =
-    stackKeys.and(ih.isGreaterThanOrEqualTo((MinKeyDp + 10f + NameLineDp + 8f + 120f).rf))
+    stackKeys.and(ih.isGreaterThanOrEqualTo(nameLineDp + (MinKeyDp + 10f + 8f + 120f)))
   private val stackKey =
     remoteMin(remoteMax(remoteMin(iw, ih * 0.69f) * 0.26f, MinKeyDp.rf), MaxKeyDp.rf)
   private val stackUnder =
     stackKeys.select(
-      stackKey + 10f + stackNameLine.select((NameLineDp + 8f).rf, 0f.rf),
+      stackKey + 10f + stackNameLine.select(nameLineDp + 8f, 0f.rf),
       0f.rf,
     )
   private val stackDial = remoteMin(iw, ih - stackUnder)
@@ -774,10 +783,9 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
     stackKeys
       .select(0f.rf, 1f.rf)
       .isGreaterThan(0.5f.rf)
-      .and(stackSpare.isGreaterThanOrEqualTo(TextBlockDp.rf))
+      .and(stackSpare.isGreaterThanOrEqualTo(textBlockDp))
   private val stackTop =
-    pad +
-      (ih - stackDial - stackKeys.select(stackUnder, stackText.select(TextBlockDp.rf, 0f.rf))) / 2f
+    pad + (ih - stackDial - stackKeys.select(stackUnder, stackText.select(textBlockDp, 0f.rf))) / 2f
   private val stackBelow = stackTop + stackDial
   private val between = iw - stackKey * 2f
   private val stackGap =
@@ -800,10 +808,10 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
   private val sideKey =
     remoteMin(
       remoteMax(sideW * 0.34f, MinKeyDp.rf),
-      remoteMin(MaxKeyDp.rf, remoteMax(ih - SideNameDp, MinKeyDp.rf)),
+      remoteMin(MaxKeyDp.rf, remoteMax(ih - sideNameDp, MinKeyDp.rf)),
     )
-  private val sideNameLine = ih.isGreaterThanOrEqualTo(sideKey + SideNameDp)
-  private val sideKeysTop = (h - sideKey + sideNameLine.select(SideNameDp.rf, 0f.rf)) / 2f
+  private val sideNameLine = ih.isGreaterThanOrEqualTo(sideKey + sideNameDp)
+  private val sideKeysTop = (h - sideKey + sideNameLine.select(sideNameDp, 0f.rf)) / 2f
 
   private val keys =
     wide
@@ -824,11 +832,11 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
    * Whether the text beside the dial has only two lines' height (a watch's small widget): the set
    * point and the name, since the face's colour already says whether it is heating.
    */
-  val brief: RemoteBoolean = wide.and(ih.isLessThan((TextBlockDp - 4f).rf))
+  val brief: RemoteBoolean = wide.and(ih.isLessThan(textBlockDp - 4f))
   private val textTop =
     brief.select(
-      (h - BriefBlockDp) / 2f - StateLineDp,
-      wide.select((h - TextBlockDp) / 2f - 4f, stackBelow + 6f),
+      (h - briefBlockDp) / 2f - stateLineDp,
+      wide.select((h - textBlockDp) / 2f - 4f, stackBelow + 6f),
     )
 
   /** Whether the set point is between − and +, because the dial beside them is too small for it. */
@@ -855,7 +863,7 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
   val reading: Place = faceLine(lineOffset)
 
   private fun faceLine(offset: RemoteFloat) =
-    Place(dial.x, dial.y + dialSize / 2f + offset - 8f, dialSize, 16f.rf, labelled)
+    Place(dial.x, dial.y + dialSize / 2f + offset - faceLineDp / 2f, dialSize, faceLineDp, labelled)
 
   val lower: Place =
     Place(wide.select(sideX, (w - stackKey * 2f - stackGap) / 2f), keysTop, key, key, keys)
@@ -868,16 +876,16 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
       textX,
       textTop,
       textW,
-      StateLineDp.rf,
+      stateLineDp,
       brief.select(0f.rf, text.asFloat()).isGreaterThan(0.5f.rf),
     )
 
   val target: Place =
     Place(
       stepsTarget.select(sideX + sideKey, textX),
-      stepsTarget.select(keysTop + sideKey * 0.2f, textTop + StateLineDp),
+      stepsTarget.select(keysTop + sideKey * 0.2f, textTop + stateLineDp),
       stepsTarget.select(sideW - sideKey * 2f, textW),
-      stepsTarget.select(sideKey * 0.6f, 24f.rf),
+      stepsTarget.select(sideKey * 0.6f, TargetLineDp.rf),
       stepsTarget.select(1f.rf, text.select(1f.rf, 0f.rf)).isGreaterThan(0.5f.rf),
     )
 
@@ -885,9 +893,9 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
   val nameLine: Place =
     Place(
       wide.select(sideX, pad),
-      wide.select(sideKeysTop - SideNameDp, stackBelow + 10f + stackKey + 8f),
+      wide.select(sideKeysTop - sideNameDp, stackBelow + 10f + stackKey + 8f),
       wide.select(sideW, iw),
-      NameLineDp.rf,
+      nameLineDp,
       keys.and(wide.select(sideNameLine.asFloat(), stackNameLine.asFloat()).isGreaterThan(0.5f.rf)),
     )
 
@@ -905,7 +913,13 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
 
   /** The name under the state and set point, on two lines if it needs them. */
   val nameUnder: Place =
-    Place(textX, textTop + 42f, textW, NameLineDp.rf * brief.select(1f.rf, 2f.rf), text)
+    Place(
+      textX,
+      textTop + stateLineDp + TargetLineDp,
+      textW,
+      nameLineDp * brief.select(1f.rf, 2f.rf),
+      text,
+    )
 
   private fun RemoteBoolean.asFloat() = select(1f.rf, 0f.rf)
 
@@ -913,14 +927,16 @@ private class RoundCardLayout(w: RemoteFloat, h: RemoteFloat) {
     /** The smallest a key is made: Android's minimum touch target. */
     const val MinKeyDp = 48f
     const val MaxKeyDp = 72f
-    const val NameLineDp = 17f
-    const val SideNameDp = 23f
     const val SideGapDp = 12f
-    const val TextBlockDp = 60f
-    const val StateLineDp = 18f
 
-    /** The set point over the name, without the state. */
-    const val BriefBlockDp = 43f
+    /** A line of text at a font scale of 1, and the set point's, which is as high at any. */
+    const val NameLineDp = 17f
+    const val StateLineDp = 18f
+    const val FaceLineDp = 16f
+    const val TargetLineDp = 24f
+
+    /** Between the name and the keys under it. */
+    const val SideNameGapDp = 6f
 
     /** The dial's diameter from which it has room for three lines. */
     const val LabelledDialDp = 112f
