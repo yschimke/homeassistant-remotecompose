@@ -11,6 +11,7 @@ use rc_player::ReadPixels;
 
 use crate::Failure;
 
+#[derive(Clone)]
 pub(crate) struct Screen {
     size: Size,
     pixels: Vec<Rgb565>,

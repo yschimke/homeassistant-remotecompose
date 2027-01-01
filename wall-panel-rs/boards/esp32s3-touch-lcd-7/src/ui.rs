@@ -23,6 +23,7 @@ use terrazzo_wall_slots::screen::{Screen as Watched, Seen};
 
 use crate::ahead::Spares;
 use crate::fed;
+use crate::glitches::Glitches;
 use crate::keep::{self, Pages};
 use crate::life::{self, STEADY};
 use crate::log;
@@ -145,16 +146,19 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     };
     let mut glass = Glass::new();
     let mut watcher = Watcher::default();
+    let mut glitches = Glitches::new();
     // What the host says. Trouble goes before it.
     let mut host = String::new();
     Stage::Draw.begin();
     loop {
         life::alive();
+        glitches.listens();
         while let Some(seen) = touches::take() {
             is_down = !matches!(seen.touch.phase, TouchPhase::Up | TouchPhase::Cancel);
             keep::touched(is_down);
             still_since = Instant::now();
             watcher.touched(is_down, seen.touch.x, seen.touch.y);
+            glitches.touched(seen.at, is_down);
             panel.touch_at(seen.touch, seen.at);
         }
         if let Some(style) = panel.picked_style() {
@@ -215,6 +219,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
                     glass.taken();
                     watcher.is_new = true;
                     tapped.shown();
+                    glitches.shown(&panel, &mut board);
                 }
                 Err(error) => glass.missed(&error),
             }
@@ -253,6 +258,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
                 ..shown(&panel, &times)
             };
             told.tell(&shown);
+            glitches.tell(shown.display.as_ref());
             remote::show(shown);
             save(&mut saver, &panel);
         }
@@ -316,7 +322,9 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             }
         }
         let wait = if is_evening { wait.min(PAUSE) } else { wait };
-        let Ok(news) = with_timeout(wait, select(NEWS.receive(), ASKS.receive())).await else {
+        let news = with_timeout(wait, select(NEWS.receive(), ASKS.receive())).await;
+        glitches.rested();
+        let Ok(news) = news else {
             continue;
         };
         match news {
@@ -347,6 +355,10 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
             Either::Second((number, ask)) => {
                 let is_rest = matches!(ask, Ask::Rest);
                 let is_send = matches!(ask, Ask::Send);
+                if matches!(ask, Ask::Tap { .. }) {
+                    glitches.touched(None, true);
+                    glitches.touched(None, false);
+                }
                 #[cfg(feature = "bench")]
                 let is_bench = matches!(ask, Ask::Bench);
                 let done = obey(ask, &mut panel, &mut board);

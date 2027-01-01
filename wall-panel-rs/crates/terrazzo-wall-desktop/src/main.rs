@@ -5,6 +5,7 @@
 //! terrazzo-wall-desktop [--out <directory>] [--demo | --server <url>]
 //!                       [--dashboard <url_path>] [--scale <number>] [--font-scale <number>]
 //!                       [--style <id>] [--layout rich] [--keep-bar] [--panel <id>]
+//!                       [--glitches]
 //!                       [step…]
 //! ```
 //!
@@ -37,13 +38,18 @@
 //! what it is told. What is on the screen goes to whoever watches the panel in Terrazzo's app. Without it,
 //! it says nothing of itself.
 //!
-//! It fails if the panel had anything to complain about at the end of a step, other than a tap the
+//! `--glitches` looks at every picture for what annoys, such as rows that jump or flicker: see
+//! `terrazzo-wall-glitches`. It says so of each, and saves the screen before, during and after as
+//! `glitch-<number>-<n>.png`. Drawing takes no time here, so what is slow shows only in the simulator.
+//!
+//! It fails if `--glitches` found one, or if the panel had anything to complain about at the end of a step, other than a tap the
 //! demo refused.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::indexing_slicing,
     reason = "a tool for a developer, on numbers of its own"
 )]
+mod glitches;
 mod home;
 mod screen;
 
@@ -57,6 +63,7 @@ use terrazzo_wall_client::{Config, Identity, Method, Step};
 use terrazzo_wall_frames::{Finger, Sender};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
 
+use glitches::Glitches;
 use home::{Home, Server};
 use screen::Screen;
 
@@ -106,6 +113,7 @@ fn run() -> Result<bool, Failure> {
     let mut layout = None;
     let mut keeps_bar = false;
     let mut panel = None;
+    let mut finds_glitches = false;
     let mut steps = Vec::new();
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
@@ -115,6 +123,7 @@ fn run() -> Result<bool, Failure> {
             "--dashboard" => dashboard = Some(value()?),
             "--server" => server = Some(value()?),
             "--demo" => is_demo = true,
+            "--glitches" => finds_glitches = true,
             "--keep-bar" => keeps_bar = true,
             "--panel" => panel = Some(value()?),
             "--scale" => scale = value()?.parse()?,
@@ -155,8 +164,9 @@ fn run() -> Result<bool, Failure> {
     };
     let mut desk = Desk::new(home, config);
     desk.is_demo = is_demo;
+    desk.glitches = finds_glitches.then(|| Glitches::new(&out));
     let mut is_fine = true;
-    desk.pass(SETTLE_MS);
+    desk.pass(SETTLE_MS)?;
     for (n, step) in ["start"]
         .into_iter()
         .chain(steps.iter().map(String::as_str))
@@ -175,6 +185,10 @@ fn run() -> Result<bool, Failure> {
         is_fine &= desk.report(&path);
     }
     println!("slowest frame here: {} ms", desk.slowest_ms);
+    if let Some(glitches) = &desk.glitches {
+        println!("glitches: {}", glitches.count);
+        is_fine &= glitches.count == 0;
+    }
     Ok(is_fine)
 }
 
@@ -192,6 +206,7 @@ struct Desk {
     ask_at: u64,
     slowest_ms: u128,
     is_demo: bool,
+    glitches: Option<Glitches>,
     /// What the panel says of a tap the demo refused.
     refusal: String,
 }
@@ -212,6 +227,7 @@ impl Desk {
             ask_at: 0,
             slowest_ms: 0,
             is_demo: false,
+            glitches: None,
             refusal: String::new(),
         }
     }
@@ -222,17 +238,17 @@ impl Desk {
         let edge = WIDTH as f32 - 5.0;
         let far = 100.0 * self.scales[0];
         match name {
-            "swipe" => self.drag(&[(edge, middle), (edge - far, middle)]),
-            "swipe-back" => self.drag(&[(5.0, middle), (5.0 + far, middle)]),
+            "swipe" => self.drag(&[(edge, middle), (edge - far, middle)])?,
+            "swipe-back" => self.drag(&[(5.0, middle), (5.0 + far, middle)])?,
             "tap" => {
                 let (x, y) = value.split_once(',').ok_or("a tap is tap:<x>,<y>")?;
-                self.drag(&[(x.parse()?, y.parse()?)]);
+                self.drag(&[(x.parse()?, y.parse()?)])?;
             }
             "hold" => {
                 let (x, y) = value.split_once(',').ok_or("a hold is hold:<x>,<y>")?;
                 let (x, y) = (x.parse()?, y.parse()?);
                 self.touch(TouchPhase::Down, x, y);
-                self.pass(HOLD_MS);
+                self.pass(HOLD_MS)?;
                 self.touch(TouchPhase::Up, x, y);
             }
             "dashboard" => {
@@ -247,13 +263,11 @@ impl Desk {
             }
             "wait" => {
                 let seconds: u64 = value.parse()?;
-                self.pass(seconds * 1000);
-                return Ok(());
+                return self.pass(seconds * 1000);
             }
             _ => return Err(format!("no such step: {step}").into()),
         }
-        self.pass(SETTLE_MS);
-        Ok(())
+        self.pass(SETTLE_MS)
     }
 
     /// Goes through the dashboard, and saves each of its screens as `v<view>-<screen>.png`.
@@ -285,20 +299,24 @@ impl Desk {
         Ok(is_fine)
     }
 
-    fn drag(&mut self, way: &[(f32, f32)]) {
+    fn drag(&mut self, way: &[(f32, f32)]) -> Result<(), Failure> {
         let mut phase = TouchPhase::Down;
         for &(x, y) in way {
             self.touch(phase, x, y);
-            self.pass(3 * TICK_MS);
+            self.pass(3 * TICK_MS)?;
             phase = TouchPhase::Drag;
         }
         if let Some(&(x, y)) = way.last() {
             self.touch(TouchPhase::Up, x, y);
         }
+        Ok(())
     }
 
     fn touch(&mut self, phase: TouchPhase, x: f32, y: f32) {
         self.finger = (phase != TouchPhase::Up).then_some((x as u16, y as u16));
+        if let Some(glitches) = &mut self.glitches {
+            glitches.touched(self.home.now_ms(), phase != TouchPhase::Up);
+        }
         self.panel.touch(TouchEvent { phase, x, y });
     }
 
@@ -320,7 +338,7 @@ impl Desk {
     }
 
     /// Lets the panel run for so long, as the firmware's loop does.
-    fn pass(&mut self, ms: u64) {
+    fn pass(&mut self, ms: u64) -> Result<(), Failure> {
         let until = self.home.now_ms() + ms;
         while self.home.now_ms() < until {
             let now = self.home.now_ms();
@@ -330,10 +348,13 @@ impl Desk {
                 self.fonts = PanelFonts::for_scale(MonoFonts, scale, font_scale);
             }
             let begun = std::time::Instant::now();
-            let Ok(_) = self
+            let Ok(frame) = self
                 .panel
                 .draw(Time::at(now), &mut self.screen, &self.fonts, 1);
             self.slowest_ms = self.slowest_ms.max(begun.elapsed().as_millis());
+            if let Some(glitches) = &mut self.glitches {
+                glitches.look(now, self.panel.client(), &self.screen, frame.is_drawn)?;
+            }
 
             self.send_screen();
             // Its answer isn't lost: the next poll asks from the same place.
@@ -364,6 +385,7 @@ impl Desk {
                 None => self.home.wait(TICK_MS),
             }
         }
+        Ok(())
     }
 
     /// Says where the panel is, and returns whether all is well.

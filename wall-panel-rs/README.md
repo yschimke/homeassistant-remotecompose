@@ -21,6 +21,7 @@ directory runs the same client against the same made-up home, but draws nothing.
 |---|---|
 | Twice as large: `cargo run -- --scale 2` | The same, on a screen of 400 by 240 dp. |
 | Other steps: `cargo run -- swipe tap:100,40 wait:30` | The same. See [`main.rs`](crates/terrazzo-wall-desktop/src/main.rs) for all of them. |
+| What annoys on the screen: `cargo run -- --glitches` | The same. It says [what it found](simulator/README.md#what-annoys-on-the-screen), and saves the screen before, during and after. |
 | The [public demo](../deploy/demo-ha/README.md), a real Home Assistant: `cargo run -- --demo swipe` | The internet, and no account. Everyone sees the same made-up devices, and it refuses taps. |
 | Your own dashboards: `cargo run -- --server http://192.168.1.10:8123 --dashboard wall-panel swipe` | Home Assistant with the Terrazzo integration, and `HA_TOKEN`, or `HA_USERNAME` and `HA_PASSWORD`, in the environment. Taps are real there. |
 | The firmware with the made-up home, [simulated](simulator) | The player, the [toolchain](#building-the-firmware), and QEMU built from source |
@@ -34,6 +35,7 @@ directory runs the same client against the same made-up home, but draws nothing.
 |---|---|---|
 | [`terrazzo-wall-client`](crates/terrazzo-wall-client) | The wall display API as a state machine: which request to make next, and what an answer changes on screen. `no_std`, and does no I/O itself. | no |
 | [`terrazzo-wall-frames`](crates/terrazzo-wall-frames) | Packs what changed on the screen for the live picture in the app. `no_std`. | no |
+| [`terrazzo-wall-glitches`](crates/terrazzo-wall-glitches) | Finds [what annoys on the screen](simulator/README.md#what-annoys-on-the-screen), such as rows that jump or flicker, from its pictures. Only for debugging. `no_std`. | no |
 | [`terrazzo-wall-home`](crates/terrazzo-wall-home) | Makes those requests of a Home Assistant: signs in, and keeps the connection open. The host opens it. `no_std`. | no |
 | [`terrazzo-wall-sample`](crates/terrazzo-wall-sample) | A made-up home that answers those requests: designs, values that change, held polls, and taps that switch things. `no_std`. | no |
 | [`terrazzo-wall-memory`](crates/terrazzo-wall-memory) | Who gets the chip's small, fast memory, so that a home of any size leaves the radio its share. `no_std`. | no |

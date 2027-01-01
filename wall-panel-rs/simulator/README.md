@@ -38,6 +38,39 @@ SAMPLE_HOME=$PWD/../../crates/terrazzo-wall-cases/homes/1x cargo build --release
 The home in `homes/1.5x` is for a build at a scale of 1.5. `BENCH_ONLY=spinner` at build time keeps to the
 cases that begin so, for a trace of one.
 
+## What annoys on the screen
+
+Firmware built with the feature `glitches` looks at each picture on the glass, and logs a line that begins
+with `glitch:` for what shouldn't be there:
+
+```sh
+cargo build --release --features glitches   # in the board's folder
+./sim.py wall-panel.elf --glitches --do "until start:; wait 8; swipe 600 240 200 240; wait 8"
+```
+
+With `--glitches`, `sim.py` lists them at the end, and its exit code is 1 if there were any. The step
+`glitches` lists them so far.
+
+| It says | When |
+|---|---|
+| moved 40 px down | Rows are higher or lower than before, on a page that nobody turned. If they went back at once, it says after how long. |
+| flickered | Something changed and was as before within 0.7 s |
+| blank | A part of the screen was empty for up to 0.7 s, then had something again |
+| 25% came 1200 ms after the rest of the page | At least 3% of a page changed within 3 s of its first picture, such as a photo |
+| a touch showed after 900 ms | The first change after a finger went up took more than 0.4 s |
+| a finger waited | It came down or went up while the panel did one thing for more than 0.4 s |
+| the glass showed rows out of step | The picture on the display slipped. Only a real panel has shown this so far. |
+
+It knows pixels and touches, not the design. So it takes more than three changes in a row for an animation,
+and says nothing of what is in it, or beside it at the time. It doesn't see what moves sideways, what jumps
+within a second of a touch, or what is wrong all the time, such as letters that are cut off.
+
+Each new picture is read whole from PSRAM for this, which holds up what comes next. The log says how long
+that takes. So measure speed without it, and don't leave it on a wall.
+
+The [desktop panel](../README.md#trying-it) has `--glitches` too, and saves pictures of each. Time there
+doesn't pass while it draws, so nothing is slow.
+
 ## What a frame needs of the code cache
 
 The firmware runs from flash through a cache of 32 KB. Code that doesn't fit is read again, each frame:

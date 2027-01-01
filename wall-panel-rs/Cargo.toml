@@ -3,6 +3,7 @@ resolver = "3"
 members = [
   "crates/terrazzo-wall-client",
   "crates/terrazzo-wall-frames",
+  "crates/terrazzo-wall-glitches",
   "crates/terrazzo-wall-home",
   "crates/terrazzo-wall-memory",
   "crates/terrazzo-wall-remote",

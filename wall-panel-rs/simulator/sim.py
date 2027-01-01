@@ -11,6 +11,7 @@ FIRMWARE is an ELF file, which needs espflash, or an image of the whole flash. T
   shot FILE.png           the screen
   tap X Y                 a finger, for a tenth of a second
   swipe X Y X Y [SECONDS] a finger that moves
+  glitches                what annoyed on the screen so far, for firmware built with that feature
   pace                    how the time went: the board's, this computer's, the caches, the screen
 
 --device is a file, or the name of one in devices/, with what a board has. --set changes how long
@@ -102,6 +103,7 @@ class Log:
         self.changed = threading.Condition()
         self.is_over = False
         self.looked = 0
+        self.glitches = []
         threading.Thread(target=self.read, args=(stream, is_quiet, save), daemon=True).start()
 
     def read(self, stream, is_quiet, save):
@@ -114,6 +116,8 @@ class Log:
                 save.flush()
             with self.changed:
                 self.lines.append(line)
+                if "glitch: " in line:
+                    self.glitches.append(line.partition("glitch: ")[2])
                 self.changed.notify_all()
         with self.changed:
             self.is_over = True
@@ -197,6 +201,15 @@ class Board:
         self.ask("screendump", filename=str(Path(path).resolve()), format="png")
 
 
+def say_glitches(log):
+    """How often each kind was there, and all of them, which the log may have scrolled away."""
+    if not any("glitches: looking for them" in line for line in log.lines):
+        fail("this firmware doesn't look for glitches: build it with --features glitches")
+    print(f"{len(log.glitches)} glitches", flush=True)
+    for glitch in log.glitches:
+        print(f"  {glitch}", flush=True)
+
+
 def do(board, log, steps, patience):
     for step in filter(None, (step.strip() for step in steps.split(";"))):
         name, _, rest = step.partition(" ")
@@ -214,6 +227,8 @@ def do(board, log, steps, patience):
             elif name == "swipe":
                 x, y, to_x, to_y, *seconds = map(float, words)
                 board.swipe(x, y, to_x, to_y, *(seconds or [0.3]))
+            elif name == "glitches":
+                say_glitches(log)
             elif name == "pace":
                 print(board.pace(), flush=True)
             else:
@@ -241,6 +256,8 @@ def main():
     about.add_argument("--log", type=argparse.FileType("w"), metavar="FILE", help="save the log")
     about.add_argument("--patience", type=float, default=60, metavar="SECONDS",
                        help="how long `until` waits (%(default)s)")
+    about.add_argument("--glitches", action="store_true",
+                       help="after the steps, say what annoyed on the screen, and fail if anything did")
     about.add_argument("--net", action="store_true",
                        help="an Ethernet port (OpenCores, at 0x600CD000) on this computer's network")
     about.add_argument("--gdb", action="store_true", help="wait for gdb on port 1234")
@@ -290,14 +307,20 @@ def main():
             board = Board(folder / "qmp", options.fast, device)
             if options.do:
                 do(board, log, options.do, options.patience)
+                if options.glitches:
+                    say_glitches(log)
                 board.ask("quit")
             else:
                 qemu_run.wait()
+                if options.glitches:
+                    say_glitches(log)
         except KeyboardInterrupt:
             pass
         finally:
             qemu_run.kill()
             qemu_run.wait()
+    if options.glitches and log.glitches:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -58,6 +58,7 @@ mod census;
 #[cfg(feature = "code-in-psram")]
 mod code;
 mod fed;
+mod glitches;
 mod keep;
 mod life;
 mod memory;

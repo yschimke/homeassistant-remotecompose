@@ -144,6 +144,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "terrazzo-wall-glitches"
+version = "0.1.0"
+
+[[package]]
 name = "terrazzo-wall-home"
 version = "0.1.0"
 dependencies = [
