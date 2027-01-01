@@ -100,7 +100,7 @@ def _error(failure):
 def _look(request):
     """The card style, light or dark, palette, and player a request asks for. The player is the
     display a small device draws on and what it can play, `(density, font_scale, width, height,
-    profile)` from those query names: the design server makes each design for it (wall_api.player).
+    profile, scale)` from those query names: the design server makes each design for it (wall_api.player).
     Then its picture limit, the colour it wants behind its cards, and how it lays them out."""
     query = getattr(request, "query", request)  # A request, or its query.
     return (
@@ -113,6 +113,7 @@ def _look(request):
             query.get("width"),
             query.get("height"),
             query.get("profile"),
+            query.get("scale"),
         ),
         wall_api.picture_max(query.get("picture_max")),
         wall_api.color(query.get("card_background")),
@@ -590,6 +591,8 @@ async def _post_resolve(hass, server, card, states, look, history=None):
         display = {"density": player[0], "fontScale": player[1]}
         if player[2] is not None:
             display.update(width=player[2], height=player[3])
+        if player[5] is not None:
+            display["scale"] = player[5]
         body["player"] = {"display": display}
         if player[4]:
             body["player"]["profile"] = player[4]

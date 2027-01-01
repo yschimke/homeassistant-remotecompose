@@ -693,6 +693,12 @@ class RichLayoutTest(PanelTest):
         self.assertEqual(1, len(answer['screens']))
         self.assertEqual(1.15, self.session.calls[-1].json['player']['display']['fontScale'])
 
+    def test_the_design_server_is_told_how_many_pixels_a_dp_is(self):
+        self.poll()
+        self.assertNotIn('scale', self.session.calls[-1].json['player']['display'])
+        self.poll(scale='1.5')
+        self.assertEqual(1.5, self.session.calls[-1].json['player']['display']['scale'])
+
     def test_a_dashboard_that_says_compact_stays_so(self):
         self.show({'type': 'tile', 'entity': 'climate.study'}, terrazzo_layout='compact')
         self.poll()
