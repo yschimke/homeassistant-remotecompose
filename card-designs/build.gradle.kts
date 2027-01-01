@@ -234,6 +234,9 @@ tasks
     inputs
       .dir(rootProject.file("app/src/test/resources/designs"))
       .withPropertyName("appWidgetFixtures")
+    inputs
+      .file(rootProject.file("home-assistant/test/thermostat-controls-round.rc"))
+      .withPropertyName("webCardFixture")
     systemProperty(
       "updateFixtures",
       providers.gradleProperty("updateFixtures").getOrElse("false"),
