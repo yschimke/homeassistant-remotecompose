@@ -23,6 +23,7 @@ WEB_ORIGIN = 1  # terrazzo/web_origin
 DESIGN_ACCOUNT = 1  # terrazzo/design_account, /api/terrazzo/account-designs (link/unlink: an admin's)
 AGENT = 4  # terrazzo/agent/info (2: Home Assistant's conversation agent, with its name; 3: terrazzo/assist, the dashboard chat; 4: its `home` and `spoken`, terrazzo/agent/{options,choose}: an admin's)
 SCREEN_SHARE = 1  # terrazzo/edit/{screenshot,screenshot_decline}: the person's screen for the agent (docs/architecture/screen-share.md)
+PHONE_TOOLS = 1  # terrazzo/phone/{subscribe,result}: what the app's phone lets an agent reach (docs/architecture/phone-tools.md)
 WALL = "v1"  # the wall display API's path version (wall_api.API)
 # An administrator's, left out for everyone else.
 EDIT_APPLY = 1  # terrazzo/edit/{apply,undo}
@@ -53,6 +54,7 @@ def reply(version, *, user_id, is_admin, design_server, mcp_user):
         "agent": AGENT,
         "wall": WALL,
         "screen_share": SCREEN_SHARE,
+        "phone_tools": PHONE_TOOLS,
     }
     # The MCP server serves one chosen user: it is that user's to use, and an administrator's to
     # turn on or off, so only they are told about it.

@@ -1,6 +1,8 @@
 package ee.schimke.terrazzo.core.session
 
 import ee.schimke.ha.client.HaPushNotification
+import ee.schimke.ha.client.PhoneAnswer
+import ee.schimke.ha.client.PhoneCall
 import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.WallPanels
 import ee.schimke.ha.client.customcards.CustomCardAnswer
@@ -13,6 +15,7 @@ import ee.schimke.ha.client.dashboard.DashboardAgent
 import ee.schimke.ha.client.dashboard.DashboardChatLine
 import ee.schimke.ha.client.dashboard.DashboardChatReply
 import ee.schimke.ha.model.CardConfig
+import kotlinx.serialization.json.JsonObject
 
 /**
  * The Terrazzo integration's commands, for a session with a Home Assistant behind it that may have
@@ -124,6 +127,20 @@ interface TerrazzoSession {
     fcmToken: String,
     relayUrl: String,
   ): Pair<String, String>? = null
+
+  /**
+   * Offers this phone to Home Assistant's agents for as long as it runs (the `terrazzo/phone/`
+   * commands): on every connection where the integration has phone tools, sends [report] (what
+   * Android lets the app reach, found afresh) and answers each call with [run]. Returns at once
+   * without a live Home Assistant; otherwise runs until cancelled, which takes the phone away
+   * again.
+   */
+  suspend fun servePhone(
+    deviceId: String,
+    name: String,
+    report: suspend () -> JsonObject,
+    run: suspend (PhoneCall) -> PhoneAnswer,
+  ) {}
 
   /** The notifications the integration held for [webhookId]; each is answered once. */
   suspend fun takeHeldNotifications(webhookId: String): List<HaPushNotification> = emptyList()

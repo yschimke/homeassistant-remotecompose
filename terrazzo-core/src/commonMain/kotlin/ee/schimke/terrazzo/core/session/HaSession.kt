@@ -9,6 +9,8 @@ import ee.schimke.ha.client.HaConfig
 import ee.schimke.ha.client.HaInstanceConfig
 import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.client.NoAnswerException
+import ee.schimke.ha.client.PhoneAnswer
+import ee.schimke.ha.client.PhoneCall
 import ee.schimke.ha.client.TerrazzoCapabilities
 import ee.schimke.ha.client.TerrazzoIntegration
 import ee.schimke.ha.client.customcards.CustomCardAnswer
@@ -863,6 +865,48 @@ class LiveHaSession(
 
   override suspend fun fireEvent(eventType: String, eventData: JsonObject) =
     client.fireEvent(eventType, eventData)
+
+  override suspend fun servePhone(
+    deviceId: String,
+    name: String,
+    report: suspend () -> JsonObject,
+    run: suspend (PhoneCall) -> PhoneAnswer,
+  ) {
+    client.state.collectLatest { state ->
+      if (state != HaClient.ConnectionState.Ready) return@collectLatest
+      // Only where the integration says it has them: an older one would answer unknown_command.
+      if (offers { it.phoneTools } != true) return@collectLatest
+      try {
+        coroutineScope {
+          client.phoneCalls(deviceId, name, report()).collect { event ->
+            val call = PhoneCall.parse(event) ?: return@collect
+            // Each call on its own, so a slow function doesn't hold up the next.
+            launch {
+              val answer =
+                try {
+                  run(call)
+                } catch (e: CancellationException) {
+                  throw e
+                } catch (e: Exception) {
+                  PhoneAnswer.Refused(e.message ?: "The phone couldn't run it")
+                }
+              try {
+                client.answerPhoneCall(deviceId, call.callId, answer)
+              } catch (e: CancellationException) {
+                throw e
+              } catch (_: Exception) {
+                // The call timed out at Home Assistant, or the socket went: nothing waits for it.
+              }
+            }
+          }
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        // The subscription goes with its socket (or was refused). The next Ready sends it again.
+      }
+    }
+  }
 
   override suspend fun registerSilentPush(
     webhookId: String,

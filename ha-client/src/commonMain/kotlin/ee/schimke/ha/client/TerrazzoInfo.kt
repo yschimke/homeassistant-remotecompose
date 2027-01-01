@@ -48,6 +48,8 @@ data class TerrazzoCapabilities(
   val agent: Int? = null,
   /** The MCP server: told only to administrators and the one user it serves. */
   val mcp: TerrazzoMcpCapability? = null,
+  /** `terrazzo/phone/{subscribe,result}`: what this phone lets a Home Assistant agent reach. */
+  @SerialName("phone_tools") val phoneTools: Int? = null,
   /** The wall display API's path version, such as `v1` (`/api/terrazzo/wall/v1`). */
   val wall: String? = null,
   /** `terrazzo/edit/{apply,undo}`: an administrator's. */
