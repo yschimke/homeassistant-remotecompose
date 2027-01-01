@@ -153,7 +153,10 @@ async def ws_content(hass, connection, msg):
         msg["id"],
         {
             "dashboards": [
-                wall_pages.catalogue(listed["url_path"], listed["title"], configs[listed["url_path"]], hidden)
+                {
+                    **wall_pages.catalogue(listed["url_path"], listed["title"], configs[listed["url_path"]], hidden),
+                    "default": listed["default"],
+                }
                 for listed in await wall._wall_dashboards(hass, user)
                 if listed["url_path"] in configs
             ]

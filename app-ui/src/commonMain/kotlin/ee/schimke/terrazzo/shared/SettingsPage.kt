@@ -29,6 +29,8 @@ internal fun SettingsPage(
   designServer: String,
   onDesignServer: (String) -> Unit,
   modifier: Modifier = Modifier,
+  /** Opens the wall panels; null where this home has none to manage. */
+  onWallPanels: (() -> Unit)? = null,
 ) {
   var advanced by remember { mutableStateOf(false) }
   Box(modifier.verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
@@ -52,6 +54,20 @@ internal fun SettingsPage(
         }
         SettingsNote(signInNote)
         TerrazzoIntegrationStatus(integration)
+      }
+      onWallPanels?.let { open ->
+        SettingsGroup("Wall panels") {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+          ) {
+            Column(Modifier.weight(1f)) {
+              Text("Panels on your walls", style = MaterialTheme.typography.titleMedium)
+              SettingsNote("See what each one shows, and choose its views, cards and sizes.")
+            }
+            OutlinedButton(onClick = open) { Text("Manage") }
+          }
+        }
       }
       SettingsGroup("Appearance") {
         CardStyleSetting(cardStyle, onCardStyle)
@@ -92,7 +108,7 @@ internal fun SettingsPage(
 }
 
 @Composable
-private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(
       title,
@@ -139,7 +155,7 @@ private fun ShortcutList(shortcuts: DesktopShortcuts) {
 }
 
 @Composable
-private fun SettingsNote(text: String) =
+internal fun SettingsNote(text: String) =
   Text(
     text,
     style = MaterialTheme.typography.bodyMedium,

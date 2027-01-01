@@ -70,6 +70,13 @@ class WallPanelRulesTest(unittest.TestCase):
             self.refused(400, lambda bad=bad: self.panels.set(self.panel, {'scale': bad}))
         self.refused(400, lambda: self.panels.set(self.panel, {'hidden': [{'dashboard': 'home'}]}))
 
+    def test_cards_are_compact_or_rich(self):
+        self.assertTrue(self.panels.set(self.panel, {'layout': 'rich'}))
+        self.assertEqual('rich', self.panel.told_settings()['layout'])
+        for wrong in ('large', '', 1, True):
+            with self.assertRaises(rules.Refused):
+                self.panels.set(self.panel, {'layout': wrong})
+
     def test_settings_are_told_once_and_all_of_them(self):
         first = self.panels.answer(self.panel, '', 1)
         self.assertEqual(dict.fromkeys(rules.SETTINGS.keys() - set(rules.COMPOSED)), first['settings'])

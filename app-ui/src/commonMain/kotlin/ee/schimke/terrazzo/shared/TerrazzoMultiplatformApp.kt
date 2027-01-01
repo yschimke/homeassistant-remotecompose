@@ -115,6 +115,8 @@ private data class StarterDestination(val kind: StarterDashboard.Kind) : NavKey
 
 private data object SettingsDestination : NavKey
 
+private data object WallPanelsDestination : NavKey
+
 private data class DashboardDestination(val path: String?) : NavKey
 
 /** Asking an agent to change [path]'s dashboard, through the Terrazzo integration. */
@@ -1113,8 +1115,22 @@ private fun DashboardShell(
                         onDesignServer = { designServer = it },
                         modifier =
                           Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+                        onWallPanels =
+                          (integration as? TerrazzoIntegration.Installed)
+                            ?.info
+                            ?.capabilities
+                            ?.wallPanels
+                            ?.let { { stack.add(WallPanelsDestination) } },
                       )
                     }
+                  }
+                }
+                entry<WallPanelsDestination> {
+                  HiddenWhileLeaving {
+                    WallPanelsScreen(
+                      connection.client.wallPanels,
+                      onBack = { stack.removeLastOrNull() },
+                    )
                   }
                 }
                 entry<DashboardDestination> { route ->

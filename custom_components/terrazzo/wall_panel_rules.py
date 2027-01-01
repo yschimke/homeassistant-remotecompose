@@ -25,6 +25,9 @@ GONE_AFTER = 60
 LONGEST_SHOW = 24 * 60 * 60
 TEXT_MAX = 120
 
+# How the cards fill the screen: each at its own size, or as large as there is room for.
+LAYOUTS = ("compact", "rich")
+
 # What a report may say, each with its type. The first ones are about the panel, and saved.
 ABOUT = {"name": str, "model": str, "version": str, "width": int, "height": int}
 PLACE = {
@@ -37,6 +40,8 @@ PLACE = {
     "view": int,
     "view_title": str,
     "screen": str,
+    # Only of a panel that knows the setting.
+    "layout": str,
 }
 
 
@@ -76,6 +81,12 @@ def _factor(least, most):
     return checked_factor
 
 
+def _layout(value):
+    if value not in LAYOUTS:
+        raise ValueError(f"must be one of {', '.join(LAYOUTS)}")
+    return value
+
+
 # What can be set for each panel, with what checks a value and gives the one to keep. One that isn't
 # set, or is set to None, is as the panel has it. Another module may add its own.
 SETTINGS = {
@@ -88,6 +99,7 @@ SETTINGS = {
     # How many pixels a dp is, and how much larger text is on top of that.
     "scale": _factor(0.75, 4),
     "font_scale": _factor(0.75, 3),
+    "layout": _layout,
     # The views it shows, and the cards it leaves out (wall_pages.py).
     "pages": wall_pages.clean_pages,
     "hidden": wall_pages.clean_hidden,

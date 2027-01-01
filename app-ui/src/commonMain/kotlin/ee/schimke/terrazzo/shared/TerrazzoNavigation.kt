@@ -22,6 +22,7 @@ import androidx.navigation3.ui.NavDisplay
 enum class AppScreen : NavKey {
   Dashboards,
   Settings,
+  WallPanels,
   Widgets,
   SyncDiagnostics,
   Logs,

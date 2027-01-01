@@ -112,7 +112,6 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -765,45 +764,30 @@ class HaClient(
   suspend fun integrationManifest(domain: String): JsonObject =
     runCommand("manifest/get") { put("integration", domain) }
 
-  /**
-   * The wall panels this Home Assistant knows, now and after every change
-   * (`terrazzo/wall_panels/subscribe`, an administrator's). Fails when the connection goes.
-   */
-  fun terrazzoWallPanels(): Flow<List<WallPanel>> =
-    subscription("terrazzo/wall_panels/subscribe") {}.map { wallAnswer<WallPanelList>(it).panels }
+  /** The wall panels this Home Assistant knows (`terrazzo/wall_panels`, an administrator's). */
+  val wallPanels: WallPanels =
+    object : WallPanels {
+      override fun panels(): Flow<List<WallPanel>> =
+        subscription("terrazzo/wall_panels/subscribe") {}
+          .map { wallAnswer<WallPanelList>(it).panels }
 
-  /** What [panelId] can show: the dashboards' views and their cards, as Home Assistant has them. */
-  suspend fun terrazzoWallContent(panelId: String): List<WallDashboard> =
-    wallAnswer<WallContent>(
-        runCommand("terrazzo/wall_panels/content") { put("panel_id", panelId) },
-      )
-      .dashboards
+      override suspend fun content(panelId: String): List<WallDashboard> =
+        wallAnswer<WallContent>(
+            runCommand("terrazzo/wall_panels/content") { put("panel_id", panelId) },
+          )
+          .dashboards
 
-  /** Changes what [panelId] is set to. The panel takes it up at once when it is on. */
-  suspend fun setTerrazzoWallPanel(panelId: String, change: WallPanelChange) {
-    runCommand("terrazzo/wall_panels/update") {
-      put("panel_id", panelId)
-      put(
-        "settings",
-        buildJsonObject {
-          when (change) {
-            is WallPanelChange.Scale -> put("scale", change.scale)
-            is WallPanelChange.FontScale -> put("font_scale", change.fontScale)
-            is WallPanelChange.Pages -> put("pages", wallJson.encodeToJsonElement(change.pages))
-            is WallPanelChange.Hidden -> put("hidden", wallJson.encodeToJsonElement(change.hidden))
-          }
-        },
-      )
+      override suspend fun change(panelId: String, change: WallPanelChange) {
+        runCommand("terrazzo/wall_panels/update") {
+          put("panel_id", panelId)
+          put("settings", wallSettings(change))
+        }
+      }
+
+      override fun watch(panelId: String): Flow<WallFrame> =
+        subscription("terrazzo/wall_panels/watch", lossless = true) { put("panel_id", panelId) }
+          .map { wallAnswer<WallFrame>(it) }
     }
-  }
-
-  /**
-   * What is on [panelId]'s glass, for as long as it is collected: the panel sends its picture only
-   * while somebody looks. Every frame comes, in order, as each changes the one before it.
-   */
-  fun watchTerrazzoWallPanel(panelId: String): Flow<WallFrame> =
-    subscription("terrazzo/wall_panels/watch", lossless = true) { put("panel_id", panelId) }
-      .map { wallAnswer<WallFrame>(it) }
 
   /** This Home Assistant user's per-card design selections, shared across their devices. */
   suspend fun terrazzoDesignSelections(): Map<String, String> =

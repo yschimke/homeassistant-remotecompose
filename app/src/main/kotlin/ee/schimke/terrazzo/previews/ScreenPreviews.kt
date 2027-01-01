@@ -28,6 +28,16 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.client.DashboardSummary
+import ee.schimke.ha.client.WallCard
+import ee.schimke.ha.client.WallDashboard
+import ee.schimke.ha.client.WallFrame
+import ee.schimke.ha.client.WallLayout
+import ee.schimke.ha.client.WallPanel
+import ee.schimke.ha.client.WallPanelChange
+import ee.schimke.ha.client.WallPanelNow
+import ee.schimke.ha.client.WallPanelSettings
+import ee.schimke.ha.client.WallPanels
+import ee.schimke.ha.client.WallView
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HistoryPoint
@@ -74,6 +84,7 @@ import ee.schimke.terrazzo.dashboard.currentScreenSkin
 import ee.schimke.terrazzo.dashboard.historyEntityIds
 import ee.schimke.terrazzo.discovery.DiscoveryScreen
 import ee.schimke.terrazzo.logs.LogsContent
+import ee.schimke.terrazzo.shared.WallPanelsScreen
 import ee.schimke.terrazzo.ui.TerrazzoTheme
 import ee.schimke.terrazzo.wearsync.SyncDiagnosticsContent
 import ee.schimke.terrazzo.wearsync.proto.SyncStats
@@ -82,6 +93,8 @@ import ee.schimke.terrazzo.widget.WidgetDesignNotice
 import ee.schimke.terrazzo.widget.WidgetsContent
 import ee.schimke.terrazzo.widget.cardTypeLabel
 import kotlin.time.Instant
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -1187,6 +1200,50 @@ fun Screen_DashboardSelection_ThemeStyle(
       onBack = null,
     )
   }
+
+/** One wall panel and what is chosen for it. No panel sends its picture here. */
+@Preview(
+  name = "wall panels",
+  showBackground = false,
+  widthDp = PHONE_WIDTH_DP,
+  heightDp = PHONE_HEIGHT_DP,
+)
+@Composable
+fun Screen_WallPanels() = PhoneHost { WallPanelsScreen(SampleWallPanels, onBack = {}) }
+
+private object SampleWallPanels : WallPanels {
+  override fun panels() =
+    flowOf(
+      listOf(
+        WallPanel(
+          id = "kitchen",
+          name = "Kitchen",
+          online = true,
+          width = 800,
+          height = 480,
+          settings = WallPanelSettings(scale = 1.75f),
+          now = WallPanelNow(1.75f, 1.35f, layout = WallLayout.COMPACT),
+        ),
+      ),
+    )
+
+  override suspend fun content(panelId: String) =
+    listOf(
+      WallDashboard(
+        "lovelace",
+        "Home",
+        listOf(
+          WallView("rooms", "Rooms", listOf(WallCard("a", "tile", "Oven"))),
+          WallView("doors", "Doors"),
+        ),
+        default = true,
+      ),
+    )
+
+  override suspend fun change(panelId: String, change: WallPanelChange) = Unit
+
+  override fun watch(panelId: String) = emptyFlow<WallFrame>()
+}
 
 /**
  * Settings screen in demo mode. Reads theme / dark-mode / experimental toggles from the preview

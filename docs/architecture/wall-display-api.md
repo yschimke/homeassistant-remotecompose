@@ -354,7 +354,7 @@ The answer is `{"panel": …}`, with what the panel is told after the cursor `si
 
 ```json
 {"cursor": "4.1798797419001", "watch": 0,
- "settings": {"name": null, "style": "braun", "dark": null, "keeps_bar": null, "start": null, "scale": 2, "font_scale": null},
+ "settings": {"name": null, "style": "braun", "dark": null, "keeps_bar": null, "start": null, "scale": 2, "font_scale": null, "layout": null},
  "commands": [{"id": 1798797419001, "kind": "show", "dashboard": "wall-panel", "view": "door", "seconds": 30}]}
 ```
 
@@ -396,7 +396,7 @@ An administrator manages panels in the Terrazzo app, over Home Assistant's webso
 |---|---|
 | `terrazzo/wall_panels/subscribe` | every panel, its settings and what it shows, as they change |
 | `terrazzo/wall_panels/content` | the dashboards, views and cards a panel's user may see |
-| `terrazzo/wall_panels/update` | changes settings: `scale`, `font_scale`, `pages`, `hidden` and those above; `null` gives one back to the panel |
+| `terrazzo/wall_panels/update` | changes settings: `scale`, `font_scale`, `layout` (`compact` or `rich`), `pages`, `hidden` and those above; `null` gives one back to the panel |
 | `terrazzo/wall_panels/watch` | the panel's screen as PNGs of the rows that changed, and its finger |
 
 `pages` are the views a panel turns through, in order and from any dashboards, and `hidden` are the cards

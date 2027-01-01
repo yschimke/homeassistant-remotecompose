@@ -730,6 +730,9 @@ class LiveHaSession(
     return config.copy(publicUrl = client.fetchPublicUrl(config.externalUrl))
   }
 
+  override suspend fun wallPanels(): ee.schimke.ha.client.WallPanels? =
+    client.wallPanels.takeIf { offers { it.wallPanels } == true }
+
   override val agentEdits: ee.schimke.ha.client.dashboard.AgentEdits
     get() = client.agentEdits
 

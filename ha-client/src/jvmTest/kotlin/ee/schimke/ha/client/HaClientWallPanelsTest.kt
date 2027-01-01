@@ -23,7 +23,7 @@ import kotlinx.serialization.json.jsonPrimitive
 val HaClientWallPanelsTest by testSuite {
   test("panels come with what they are set to and what they have") {
     home { client, _ ->
-      val panel = client.terrazzoWallPanels().first().single()
+      val panel = client.wallPanels.panels().first().single()
       assertEquals("Kitchen", panel.name)
       assertTrue(panel.online)
       assertEquals(1.5f, panel.now.scale)
@@ -34,7 +34,7 @@ val HaClientWallPanelsTest by testSuite {
 
   test("a dashboard lists its views and cards and which are hidden") {
     home { client, asked ->
-      val card = client.terrazzoWallContent("a1").single().views.single().cards.single()
+      val card = client.wallPanels.content("a1").single().views.single().cards.single()
       assertEquals("Oven", card.title)
       assertTrue(card.hidden)
       assertEquals("a1", asked.last().getValue("panel_id").jsonPrimitive.content)
@@ -44,11 +44,12 @@ val HaClientWallPanelsTest by testSuite {
   test("a change sends only its own setting and null gives it back") {
     home { client, asked ->
       suspend fun sent(change: WallPanelChange): String {
-        client.setTerrazzoWallPanel("a1", change)
+        client.wallPanels.change("a1", change)
         return asked.last().getValue("settings").toString()
       }
       assertEquals("""{"scale":2.0}""", sent(WallPanelChange.Scale(2f)))
       assertEquals("""{"font_scale":null}""", sent(WallPanelChange.FontScale(null)))
+      assertEquals("""{"layout":"rich"}""", sent(WallPanelChange.Layout(WallLayout.RICH)))
       assertEquals("""{"pages":null}""", sent(WallPanelChange.Pages(null)))
       assertEquals(
         """{"pages":[{"dashboard":"energy","view":"0"}]}""",
@@ -67,7 +68,7 @@ val HaClientWallPanelsTest by testSuite {
 
   test("every frame of a watched panel comes in order") {
     home { client, _ ->
-      val frames = client.watchTerrazzoWallPanel("a1").take(3).toList()
+      val frames = client.wallPanels.watch("a1").take(3).toList()
       assertContentEquals("whole".encodeToByteArray(), frames[0].picture())
       assertEquals(4 to 2, frames[1].top to frames[1].rows)
       assertEquals(listOf(3, 5), frames[2].finger)

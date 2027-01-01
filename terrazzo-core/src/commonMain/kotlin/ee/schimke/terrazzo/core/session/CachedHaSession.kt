@@ -260,6 +260,8 @@ class CachedHaSession(
 
   override suspend fun terrazzoIntegration() = terrazzo?.terrazzoIntegration()
 
+  override suspend fun wallPanels() = terrazzo?.wallPanels()
+
   override val agentEdits: AgentEdits?
     get() = terrazzo?.agentEdits
 

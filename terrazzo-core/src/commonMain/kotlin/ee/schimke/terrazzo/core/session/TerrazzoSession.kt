@@ -2,6 +2,7 @@ package ee.schimke.terrazzo.core.session
 
 import ee.schimke.ha.client.HaPushNotification
 import ee.schimke.ha.client.TerrazzoIntegration
+import ee.schimke.ha.client.WallPanels
 import ee.schimke.ha.client.customcards.CustomCardAnswer
 import ee.schimke.ha.client.customcards.CustomCardDesign
 import ee.schimke.ha.client.customcards.CustomCardWriting
@@ -41,6 +42,12 @@ interface TerrazzoSession {
    */
   val agentEdits: AgentEdits?
     get() = null
+
+  /**
+   * The wall panels this Home Assistant knows, or null while it has none of that or this person is
+   * no administrator.
+   */
+  suspend fun wallPanels(): WallPanels? = null
 
   /**
    * The conversation agent that answers the integration's edit sessions (`terrazzo/agent/info`):
