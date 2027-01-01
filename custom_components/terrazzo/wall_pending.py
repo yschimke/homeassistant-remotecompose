@@ -7,7 +7,7 @@ again. The panels' cards are drawn from `shown`, which has the asked-for value, 
 on from there. The value goes when Home Assistant reports it, refuses it, or says nothing for
 UNCONFIRMED_AFTER.
 
-The app does the same (`PendingSetPoints.kt`). This imports nothing from Home Assistant;
+The app does the same (`PendingSetPoints.kt`), but sends the first press at once. This imports nothing from Home Assistant;
 `home-assistant/test/wall_pending_test.py` tests it.
 """
 import asyncio
@@ -18,6 +18,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # How long an accepted set point is shown without Home Assistant reporting it (s).
 UNCONFIRMED_AFTER = 30
+# A set point is sent once nobody has pressed for this long (s), so a row of presses is one call.
+SEND_AFTER = 1
 # The most a device may round what it was asked for.
 MAX_ROUNDING = 0.25
 # Each set point service, with the field it sends, which is the attribute that reports it.
@@ -64,7 +66,7 @@ class PendingSetPoints:
         self._state_of = state_of
         self._changed = changed
         self._asked = {}
-        # Calls for one set point go one at a time, and only the newest waits its turn: quick taps
+        # Calls for one set point go one at a time, and only the newest waits its turn: presses
         # don't flood a rate-limited service or land out of order.
         self._waiting = {}
         self._sending = {}
@@ -82,7 +84,7 @@ class PendingSetPoints:
             self._settle(key)
 
     def ask(self, key, value, send):
-        """Shows [value] for [key] at once, and awaits [send] when it is its turn."""
+        """Shows [value] for [key] at once, and awaits [send] once no newer one came for SEND_AFTER."""
         earlier = self._asked.get(key)
         before = earlier.before if earlier else self._now(key)
         previous = earlier.value if earlier else before
@@ -97,8 +99,11 @@ class PendingSetPoints:
 
     async def _send(self, key):
         try:
-            while (send := self._waiting.pop(key, None)) is not None:
-                await send()
+            while (send := self._waiting.get(key)) is not None:
+                await asyncio.sleep(SEND_AFTER)
+                if self._waiting[key] is send:
+                    del self._waiting[key]
+                    await send()
         except Exception as failure:  # noqa: BLE001 - whatever an integration raises; the old value is back.
             _LOGGER.warning("Couldn't set %s of %s from a wall panel: %s", key[1], key[0], failure)
             self._waiting.pop(key, None)

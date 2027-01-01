@@ -289,8 +289,8 @@ its own step and within its own range. The answer is the call it made:
 
 A set point's answer doesn't wait for the service, since a thermostat behind a cloud takes seconds
 (`wall_pending.py`, as the app's `PendingSetPoints`). `/values` has the new target at once, on every
-panel, and the next tap steps on from it. Calls for one set point go one at a time, and of several
-waiting only the last is sent. The target goes back to what Home Assistant reports when the service
+panel, and the next tap steps on from it. The service is called once, with the last target, when
+nobody has pressed for a second. The target goes back to what Home Assistant reports when the service
 fails, or after 30 seconds without a report of it. Every other action is answered when it has run.
 
 ```json

@@ -38,6 +38,9 @@ class PendingTest(unittest.IsolatedAsyncioTestCase):
         self.sent = []
         self.pending = wall_pending.PendingSetPoints(self.home.get, self.changed.append)
         self.answers = asyncio.Event()
+        pause = mock.patch.object(wall_pending, 'SEND_AFTER', 0.02)
+        pause.start()
+        self.addCleanup(pause.stop)
 
     @staticmethod
     def hall(target):
@@ -60,7 +63,7 @@ class PendingTest(unittest.IsolatedAsyncioTestCase):
 
     async def answer(self):
         self.answers.set()
-        await asyncio.sleep(0.01)
+        await asyncio.sleep(0.07)
 
     async def test_it_is_shown_until_home_assistant_reports_it(self):
         self.ask(20.5)
@@ -73,27 +76,44 @@ class PendingTest(unittest.IsolatedAsyncioTestCase):
         self.report(19)
         self.assertEqual(19, self.shown())
 
+    async def sending(self, value):
+        """Asks for [value], and waits until its call has gone."""
+        self.ask(value)
+        await asyncio.sleep(0.03)
+        self.assertEqual(value, self.sent[-1])
+
+    async def test_a_row_of_presses_is_sent_as_one(self):
+        # Long enough that a slow machine doesn't count as somebody who stopped pressing.
+        with mock.patch.object(wall_pending, 'SEND_AFTER', 0.3):
+            for value in (20.5, 21, 21.5, 22):
+                self.ask(value)
+                await asyncio.sleep(0.1)
+                self.assertEqual([], self.sent)
+                self.assertEqual(value, self.shown())
+            self.answers.set()
+            await asyncio.sleep(0.6)
+        self.assertEqual([22], self.sent)
+
+    async def test_presses_during_a_call_are_sent_after_it(self):
+        await self.sending(20.5)
+        self.ask(21)
+        self.ask(21.5)
+        await asyncio.sleep(0.03)
+        self.assertEqual([20.5], self.sent)
+        await self.answer()
+        self.assertEqual([20.5, 21.5], self.sent)
+
     async def test_a_report_on_the_way_there_does_not_move_it_back(self):
-        self.ask(20.5)
-        await asyncio.sleep(0)
+        await self.sending(20.5)
         self.ask(21)
         await self.answer()
-        self.assertEqual([20.5, 21], self.sent)
         self.report(20.5)
         self.assertEqual(21, self.shown())
         self.report(21)
         self.assertEqual({}, self.pending._asked)
 
-    async def test_only_the_newest_waits_its_turn(self):
-        for value in (20.5, 21, 21.5, 22):
-            self.ask(value)
-            await asyncio.sleep(0)
-        await self.answer()
-        self.assertEqual([20.5, 22], self.sent)
-
     async def test_plus_then_minus_waits_out_the_value_between(self):
-        self.ask(20.5)
-        await asyncio.sleep(0)
+        await self.sending(20.5)
         self.ask(20)
         await self.answer()
         self.report(20.5)
@@ -119,11 +139,11 @@ class PendingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([20.5, 20.5], self.sent)
 
     async def test_one_that_is_never_reported_goes(self):
-        with mock.patch.object(wall_pending, 'UNCONFIRMED_AFTER', 0.02):
+        with mock.patch.object(wall_pending, 'UNCONFIRMED_AFTER', 0.1):
             self.ask(20.5)
             await self.answer()
             self.assertEqual(20.5, self.shown())
-            await asyncio.sleep(0.03)
+            await asyncio.sleep(0.1)
         self.assertEqual(20, self.shown())
 
     async def test_another_entitys_state_is_as_it_was(self):

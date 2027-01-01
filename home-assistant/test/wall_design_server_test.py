@@ -454,6 +454,9 @@ class WallDesignServerTest(PanelTest):
         async def body():
             return {'action': json.dumps(plus)}
         self.request.body_exists, self.request.json = True, body
+        pause = mock.patch.object(wall.wall_pending, 'SEND_AFTER', 0.01)
+        pause.start()
+        self.addCleanup(pause.stop)
 
     def press(self):
         return wall.WallActionView(self.hass).post(self.request, 'wall', 'v0.c0')
@@ -467,7 +470,7 @@ class WallDesignServerTest(PanelTest):
 
         async def run():
             answer = await self.press()
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.03)
             return answer
         answer = asyncio.run(run())
         self.assertEqual('climate.set_temperature', answer.data['ran'], answer.data)
@@ -478,11 +481,8 @@ class WallDesignServerTest(PanelTest):
         calls = []
 
         async def run():
-            answers = asyncio.Event()
-
             async def call(domain, service, data, **_):
                 calls.append(data['temperature'])
-                await answers.wait()
             self.thermostat(call)
             view = wall.WallValuesView(self.hass)
             self.request.query = {'wait': '0'}
@@ -499,10 +499,9 @@ class WallDesignServerTest(PanelTest):
             self.assertIn('v0.c0', (await waiting).data['cards'])
             sent = self.session.calls[-1].json['states']['climate.hall']['attributes']['temperature']
             self.assertEqual(23.5, sent)
-            answers.set()
-            await asyncio.sleep(0.01)
+            await asyncio.sleep(0.03)
         asyncio.run(run())
-        self.assertEqual([22.5, 23.5], calls)
+        self.assertEqual([23.5], calls)
 
     def test_who_may_not_set_a_thermostat_sees_no_new_target(self):
         async def call(*_, **__):
