@@ -51,9 +51,15 @@ internal object PhoneFunctionData {
     }
     val builder = AppFunctionData.Builder(function.parameters, function.components)
     for (parameter in function.parameters) {
-      val value = arguments[parameter.name]?.takeUnless { it is JsonNull }
+      val given = arguments[parameter.name]
+      val value = given?.takeUnless { it is JsonNull }
       if (value == null) {
-        if (parameter.isRequired) throw Mismatch("${function.id} needs ${parameter.name}")
+        // App function data has no null: a nullable value is one that isn't set. So an explicit
+        // null for a nullable parameter is sent as unset, and is not a missing argument.
+        val saidNull = given is JsonNull && parameter.dataType.isNullable
+        if (parameter.isRequired && !saidNull) {
+          throw Mismatch("${function.id} needs ${parameter.name}")
+        }
         continue
       }
       builder.set(parameter.name, parameter.dataType, value, function.components)

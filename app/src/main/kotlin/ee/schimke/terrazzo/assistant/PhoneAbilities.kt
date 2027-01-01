@@ -195,8 +195,11 @@ internal object PhoneAbilities {
   /** `search_phone`: the documents matching [query], from other apps only. */
   suspend fun search(context: Context, query: String): JsonObject {
     val documents = mutableListOf<JsonObject>()
-    globalSearch(context, query, pages = 1) { result ->
-      if (result.packageName != "android" && result.packageName != context.packageName) {
+    // Android's own index and Terrazzo's are left out after the search, so read on past a first
+    // page that holds nothing else.
+    globalSearch(context, query, pages = SEARCH_PAGES) { result ->
+      val wanted = result.packageName != "android" && result.packageName != context.packageName
+      if (wanted && documents.size < MAX_DOCUMENTS) {
         documents += document(result)
       }
     }
@@ -294,6 +297,7 @@ internal object PhoneAbilities {
   private const val MAX_PARAMETERS = 4000
   private const val MAX_KINDS = 200
   private const val MAX_DOCUMENTS = 20
+  private const val SEARCH_PAGES = 10
   private const val MAX_VALUES = 10
   private const val MAX_TEXT = 500
   private const val PAGE = 50
