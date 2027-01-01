@@ -67,7 +67,8 @@ Nothing on the screen is there only for this, unless you pin the bar: cards have
   edge of the screen.
 - **A tap** does what the card says, and **a finger held** on a card opens its details.
 - What a tap does something in is **marked as the finger comes down**: a button gets lighter or darker,
-  and a card a ring. That goes straight to the glass, without waiting for the card to be drawn. Three
+  and a card a ring, if the finger rests for 60 ms or lifts before, so that a swipe shows none. That
+  goes straight to the glass, without waiting for the card to be drawn. Three
   dots say that the tap is on its way, if Home Assistant doesn't answer at once, and an exclamation mark
   that it failed. More taps can follow meanwhile, and are sent in turn.
 
