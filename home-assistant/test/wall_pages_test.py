@@ -81,6 +81,12 @@ class ComposeTest(unittest.TestCase):
         self.assertEqual(['lovelace.hall'], [v['path'] for v in made['views']])
         self.assertEqual([], compose([('lovelace', 'gone')], hidden, {'lovelace': alone})['views'])
 
+    def test_a_view_keeps_the_card_layout_of_its_dashboard(self):
+        views = [{'path': 'rooms', 'cards': [OVEN]}, {'path': 'hall', 'cards': [LAMP], 'terrazzo_layout': 'compact'}]
+        config = {'terrazzo_layout': 'rich', 'views': views}
+        made = compose([('lovelace', 'rooms'), ('lovelace', 'hall')], (), {'lovelace': config})
+        self.assertEqual(['rich', 'compact'], [view['terrazzo_layout'] for view in made['views']])
+
     def test_a_heading_that_stood_alone_stays(self):
         alone = {'views': [{'path': 'rooms', 'cards': [KITCHEN, HALL, LAMP, OVEN]}]}
         made = compose([('lovelace', 'rooms')], [hide(OVEN)], {'lovelace': alone})

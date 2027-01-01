@@ -237,6 +237,9 @@ def compose(configs, pages, hidden, default):
         view = {**view, "path": place(dashboard, name)}
         if not view.get("title") and isinstance(config.get("title"), str):
             view["title"] = config["title"]
+        if "terrazzo_layout" in config:
+            # How the dashboard's cards fill a screen (wall_api.py), unless the view has its own.
+            view.setdefault("terrazzo_layout", config["terrazzo_layout"])
         if is_chosen:
             # Home Assistant has no tab for a subview, but this panel was told to show it.
             view.pop("subview", None)

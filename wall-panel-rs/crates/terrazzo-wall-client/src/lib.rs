@@ -144,7 +144,8 @@ impl Config {
     /// How cards are laid out on a screen. One that this build doesn't know counts as not set.
     pub fn layout(&self) -> &str {
         let set = self.set_up.layout.as_deref();
-        set.filter(|layout| [COMPACT, RICH].contains(layout)).unwrap_or(&self.layout)
+        set.filter(|layout| [COMPACT, RICH].contains(layout))
+            .unwrap_or(&self.layout)
     }
 
     /// The dashboard to start on, or `default`.

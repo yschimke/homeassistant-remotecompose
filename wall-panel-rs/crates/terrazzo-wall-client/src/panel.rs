@@ -280,7 +280,7 @@ impl WallClient {
         };
         let is_another_start = set_up.start != self.config.set_up.start;
         is_kept |= set_up != self.config.set_up;
-        let layout = self.config.layout().to_owned();
+        let layout = String::from(self.config.layout());
         self.config.set_up = set_up;
         is_other |= self.scales() != scales || self.config.layout() != layout;
         if is_kept {
