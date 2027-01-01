@@ -72,6 +72,15 @@ class ComposeTest(unittest.TestCase):
         made = compose([('lovelace', 'rooms')], [hide(LAMP)], {'lovelace': both})
         self.assertEqual([HALL, OVEN], made['views'][0]['cards'])
 
+    def test_views_with_every_card_hidden_are_not_views_that_are_gone(self):
+        alone = {'views': [{'path': 'rooms', 'cards': [OVEN]}, {'path': 'hall', 'cards': [LAMP]}]}
+        hidden = [hide(OVEN)]
+        made = compose([('lovelace', 'rooms')], hidden, {'lovelace': alone})
+        self.assertEqual([('lovelace.rooms', [])], [(v['path'], v['cards']) for v in made['views']])
+        made = compose([], hidden, {'lovelace': alone})
+        self.assertEqual(['lovelace.hall'], [v['path'] for v in made['views']])
+        self.assertEqual([], compose([('lovelace', 'gone')], hidden, {'lovelace': alone})['views'])
+
     def test_a_heading_that_stood_alone_stays(self):
         alone = {'views': [{'path': 'rooms', 'cards': [KITCHEN, HALL, LAMP, OVEN]}]}
         made = compose([('lovelace', 'rooms')], [hide(OVEN)], {'lovelace': alone})

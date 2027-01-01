@@ -218,13 +218,14 @@ def place(dashboard, view):
 def compose(configs, pages, hidden, default):
     """A panel's dashboard: [pages] of the dashboards [configs] (url_path → config), without the
     cards that [hidden] hides. Without pages, all views of the dashboard [default]. A page whose
-    dashboard or view is gone, or whose cards are all hidden, is left out."""
+    dashboard or view is gone, or whose cards are all hidden, is left out. When nothing else is left,
+    the first of those with hidden cards stays, empty: that isn't the same as having no views."""
     if not pages:
         pages = [{"dashboard": default, "view": name} for name, _ in views_of(configs.get(default))]
         is_chosen = False
     else:
         is_chosen = True
-    views = []
+    views, emptied = [], []
     for page in pages:
         dashboard, name = page["dashboard"], page["view"]
         config = configs.get(dashboard)
@@ -233,8 +234,6 @@ def compose(configs, pages, hidden, default):
             continue
         had_cards = bool(_cards(view))
         view = without(view, hidden_keys(view, _of_view(hidden, dashboard, name)))
-        if had_cards and not _cards(view):
-            continue
         view = {**view, "path": place(dashboard, name)}
         if not view.get("title") and isinstance(config.get("title"), str):
             view["title"] = config["title"]
@@ -242,9 +241,9 @@ def compose(configs, pages, hidden, default):
             # Home Assistant has no tab for a subview, but this panel was told to show it.
             view.pop("subview", None)
             view.pop("visible", None)
-        views.append(view)
+        (emptied if had_cards and not _cards(view) else views).append(view)
     title = configs.get(default, {}).get("title") if not is_chosen else None
-    return {**({"title": title} if isinstance(title, str) else {}), "views": views}
+    return {**({"title": title} if isinstance(title, str) else {}), "views": views or emptied[:1]}
 
 
 def moved(path, pages_shown):
