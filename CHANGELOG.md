@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.22.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.21.0...v1.22.0) (2027-01-01)
+
+
+### Features
+
+* **wall:** tell the design server how many pixels a panel's dp is ([#2242](https://github.com/yschimke/homeassistant-remotecompose/issues/2242)) ([61f582a](https://github.com/yschimke/homeassistant-remotecompose/commit/61f582a7a1ef83273816540344be1fc8ec7abaff))
+
+
+### Bug Fixes
+
+* **cards:** keep a card's needle on its dial in the web player ([#2236](https://github.com/yschimke/homeassistant-remotecompose/issues/2236)) ([34c50c6](https://github.com/yschimke/homeassistant-remotecompose/commit/34c50c665f01df37f49d3fd2e46f7ba5add7ac56))
+* **wall:** draw pages that nest deeper, and list one that doesn't load ([#2235](https://github.com/yschimke/homeassistant-remotecompose/issues/2235)) ([dcf1fea](https://github.com/yschimke/homeassistant-remotecompose/commit/dcf1fead33344b4a01a299232f72816d6affa002))
+* **wall:** know a touch from where and when it began, however long a frame takes ([#2233](https://github.com/yschimke/homeassistant-remotecompose/issues/2233)) ([c12261b](https://github.com/yschimke/homeassistant-remotecompose/commit/c12261bc08a67a1408e42d4ac4277116168b4285))
+* **wall:** let the screen go before the panel's reports ([#2244](https://github.com/yschimke/homeassistant-remotecompose/issues/2244)) ([b32ab44](https://github.com/yschimke/homeassistant-remotecompose/commit/b32ab44da3eb1931ca317ad934101280bfc3e8a9))
+* **wall:** show the pictures inside a design together ([#2238](https://github.com/yschimke/homeassistant-remotecompose/issues/2238)) ([fe19e64](https://github.com/yschimke/homeassistant-remotecompose/commit/fe19e64b5afe15d836b7f7a1c92662068dba810c))
+* **wall:** write a log line a few bytes at a time, and say what made the rows slip ([#2237](https://github.com/yschimke/homeassistant-remotecompose/issues/2237)) ([fb2590e](https://github.com/yschimke/homeassistant-remotecompose/commit/fb2590eba73aadcdf6104ba24750f39414e3547c))
+* **widget:** draw every card on Android 16 and 17 launchers as in the app, and test it ([#2231](https://github.com/yschimke/homeassistant-remotecompose/issues/2231)) ([266a07a](https://github.com/yschimke/homeassistant-remotecompose/commit/266a07aa58083a276e7d391a9395fe1cac642cdf))
+* **widget:** draw logbook dates and placed picture elements, with rc-players 5.1.0 ([#2243](https://github.com/yschimke/homeassistant-remotecompose/issues/2243)) ([6c33038](https://github.com/yschimke/homeassistant-remotecompose/commit/6c330384853d7a5e792b4342b1d20d44076e304d))
+
+
+### Performance Improvements
+
+* **wall:** unpack pictures faster, and before their page is turned to ([#2246](https://github.com/yschimke/homeassistant-remotecompose/issues/2246)) ([131ae2e](https://github.com/yschimke/homeassistant-remotecompose/commit/131ae2e4e24578a14cfb4466aa1af51049e13605))
+
 ## [1.21.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.20.0...v1.21.0) (2027-01-01)
 
 
