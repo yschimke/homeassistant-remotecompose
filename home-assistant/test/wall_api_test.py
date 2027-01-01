@@ -1619,6 +1619,175 @@ if __name__ == '__main__':
     unittest.main()
 
 
+class RichTest(unittest.TestCase):
+    """The rich layout: screens filled with large cards."""
+    TILE = {'type': 'tile', 'entity': 'light.a'}
+    HOME = {'views': [{'type': 'sections', 'sections': [
+        {'cards': [
+            {'type': 'heading', 'heading': 'Heating'},
+            {'type': 'tile', 'entity': 'climate.study', 'name': 'Study', 'icon': 'mdi:desk'},
+            {'type': 'tile', 'entity': 'climate.attic'},
+            {'type': 'tile', 'entity': 'sensor.humidity'},
+            {'type': 'tile', 'entity': 'sensor.outside'},
+        ]},
+        {'cards': [
+            {'type': 'tile', 'entity': 'light.hall'},
+            {'type': 'entities', 'entities': ['lock.front', 'lock.back']},
+        ]},
+    ]}]}
+    FACTS = {'sensor.humidity': 'percent', 'sensor.outside': 'measured'}
+
+    def screens(self, config=None, rich=None, height=320, width=533, facts=None, apart=frozenset(), skip=frozenset()):
+        config = config or self.HOME
+        rich = wall.rich_cards(config, 'rich') if rich is None else rich
+        lay = wall.screens(wall.layout(config, None), height, apart, skip, width, config, 1.15, None, rich,
+                           self.FACTS if facts is None else facts)
+        return [screen['id'] for screen in lay['views'][0]['screens']]
+
+    def cells(self, config, cid):
+        """Each sized card on a screen: the type drawn and the size."""
+        card = wall.find_card(config, cid)
+        columns = card['cards'] if card['type'] == 'horizontal-stack' else [card]
+        return [[(c['cards'][0]['type'], c['width'], c['height']) if c['type'] == wall.SIZED_CARD else c['type']
+                 for c in column['cards']] for column in columns]
+
+    def test_the_nearest_choice_of_layout_wins(self):
+        def config(dashboard=None, view=None, section=None, card=None):
+            def key(value):
+                return {} if value is None else {wall.LAYOUT_KEY: value}
+            return {**key(dashboard), 'views': [{**key(view), 'sections': [
+                {**key(section), 'cards': [{**self.TILE, **key(card)}]}]}]}
+        for panel, chosen, rich in (
+            (None, {}, False), ('compact', {}, False), ('rich', {}, True), ('huge', {}, False),
+            (None, {'dashboard': 'rich'}, True), ('rich', {'dashboard': 'compact'}, False),
+            ('rich', {'dashboard': 'compact', 'view': 'rich'}, True),
+            (None, {'view': 'rich', 'section': 'compact'}, False),
+            (None, {'section': 'compact', 'card': 'rich'}, True),
+            ('rich', {'card': 'compact'}, False), ('rich', {'card': 'huge'}, True), (None, {'card': ['rich']}, False),
+        ):
+            with self.subTest(panel=panel, **chosen):
+                self.assertEqual({'v0.s0.c0'} if rich else set(), wall.rich_cards(config(**chosen), panel))
+
+    def test_a_wrapped_card_can_choose_too(self):
+        wrapped = {'type': 'custom:remote-compose-card', 'card': {**self.TILE, wall.LAYOUT_KEY: 'rich'}}
+        self.assertEqual({'v0.c0'}, wall.rich_cards({'views': [{'cards': [wrapped]}]}))
+
+    def test_nothing_changes_without_it(self):
+        config = {'views': [{'cards': [self.TILE, self.TILE]}]}
+        compact = wall.screens(wall.layout(config, None), 320, frozenset(), frozenset(), 533, config, 1.15)
+        self.assertEqual([s['id'] for s in compact['views'][0]['screens']], self.screens(config, rich=frozenset()))
+
+    def test_screens_fill_up_with_dials_gauges_and_graphs(self):
+        first, *rest = self.screens()
+        self.assertEqual([[('thermostat', 262, 156), ('gauge', 262, 156)],
+                          [('thermostat', 262, 156), ('sensor', 262, 156)]], self.cells(self.HOME, first))
+        self.assertEqual(1, len(rest))
+        self.assertEqual([[('tile', 262, 160)], ['entities']], self.cells(self.HOME, rest[0]))
+
+    def test_a_dial_keeps_its_cards_name_and_actions_but_not_what_only_a_tile_has(self):
+        tile = {**self.HOME['views'][0]['sections'][0]['cards'][1], 'hold_action': {'action': 'none'}}
+        self.assertEqual({'type': 'thermostat', 'entity': 'climate.study', 'name': 'Study', 'hold_action': {'action': 'none'}},
+                         wall._as_drawn(tile, 't'))
+
+    def test_a_sensor_stays_a_tile_while_nothing_is_known_of_it_or_it_says_something_else(self):
+        sensor = {'type': 'tile', 'entity': 'sensor.humidity'}
+        for card, facts in ((sensor, {}), ({**sensor, 'state_content': 'last_changed'}, self.FACTS)):
+            with self.subTest(card):
+                config = {'views': [{'cards': [card]}]}
+                self.assertEqual([[('tile', 533, 160)]], self.cells(config, self.screens(config, facts=facts)[0]))
+
+    def test_what_is_known_of_a_sensor(self):
+        for attributes, unit, fact in (
+            ({'unit_of_measurement': '%'}, None, 'percent'), ({}, '%', 'percent'),
+            ({'unit_of_measurement': 'W', 'state_class': 'measurement'}, None, 'measured'),
+            ({'unit_of_measurement': 'kWh', 'state_class': 'total'}, None, 'other'),
+            ({'friendly_name': 'Mode'}, None, 'other'), ({}, None, None),
+        ):
+            with self.subTest(attributes):
+                self.assertEqual(fact, wall.entity_facts(attributes, unit))
+
+    def test_no_column_is_taller_than_the_screen(self):
+        for height in (272, 320, 480):
+            for width in (262, 533, 800):
+                for cid in self.screens(height=height, width=width):
+                    card = wall.find_card(self.HOME, cid)
+                    for column in card['cards'] if card['type'] == 'horizontal-stack' else [card]:
+                        with self.subTest(cid):
+                            self.assertLessEqual(wall.drawn_height(column, 262, 1.15), height)
+
+    def test_every_card_but_a_heading_is_on_one_screen(self):
+        config = {'views': [{'cards': [{'type': 'heading', 'heading': 'A'}, *([self.TILE] * 23)]}]}
+        lay = wall.screens(wall.layout(config, None), 320, frozenset(), frozenset(), 533, config, 1, None,
+                           wall.rich_cards(config, 'rich'), {})
+        shown = [card for screen in lay['views'][0]['screens'] for card in screen['cards']]
+        self.assertEqual([f'v0.c{i}' for i in range(1, 24)], sorted(shown, key=lambda c: int(c[4:])))
+
+    def test_a_card_without_a_design_has_a_screen_of_its_own_and_a_hidden_one_has_none(self):
+        config = {'views': [{'cards': [self.TILE, self.TILE, self.TILE]}]}
+        sizes = [wall.screen_size(cid) for cid in self.screens(config, apart={'v0.c1'}, skip={'v0.c2'})]
+        self.assertEqual([1, 1], sizes)
+
+    def test_a_column_with_nothing_in_it_leaves_its_width(self):
+        config = {'views': [{'cards': [{'type': 'tile', 'entity': 'climate.study'}]}]}
+        self.assertEqual([[('thermostat', 533, 320)]], self.cells(config, self.screens(config)[0]))
+
+    def test_an_id_that_names_no_screen_is_refused(self):
+        for cid in ('v0.f533c2-i99k0c100', 'v0.f533c2-i1k5c100', 'v0.f533c0-i1k0c100', 'v7.f533c1-i0k0c100',
+                    'v0.f533c1-i1k0c0', 'v0.f533c2-i1k1c100'):
+            with self.subTest(cid), self.assertRaises(wall.WallError):
+                wall.find_card(self.HOME, cid)
+
+    def test_a_tap_on_a_dials_plus_sets_that_rooms_temperature(self):
+        card = wall.find_card(self.HOME, self.screens()[0])
+        plus = ha_action(kind='CallService', domain='climate', service='set_temperature',
+                         entityId='climate.s2', serviceData={'temperature': 20.5})
+        now = {e: types.SimpleNamespace(state='heat', attributes={'temperature': t})
+               for e, t in (('climate.study', 15), ('climate.attic', 18))}
+        self.assertEqual(('climate', 'set_temperature', {'entity_id': 'climate.attic', 'temperature': 18.5}),
+                         wall.service_call(wall.resolve_tap(card, plus, now, '\u00b0C')))
+
+    def test_only_a_graph_with_a_place_of_its_own_reads_history(self):
+        first = self.screens()[0]
+        self.assertEqual({'sensor.outside': wall.GRAPH_HOURS}, wall.history_windows(wall.find_card(self.HOME, first)))
+        self.assertEqual({}, wall.history_windows({'type': 'vertical-stack', 'cards': [{'type': 'sensor', 'entity': 'sensor.a'}]}))
+
+    def test_a_sensor_without_readings_is_a_tile(self):
+        card = wall.find_card(self.HOME, self.screens()[0])
+        self.assertEqual(card, wall.without_bare_graphs(card, {'sensor.outside': ['1', '2']}))
+        bare = json.dumps(wall.without_bare_graphs(card, {}))
+        self.assertNotIn('"sensor"', bare)
+        self.assertNotIn('hours_to_show', bare)
+
+    def test_a_server_gets_the_size_but_not_the_choice(self):
+        config = {'views': [{'cards': [{**self.TILE, wall.LAYOUT_KEY: 'rich'}]}]}
+        card = wall.find_card(config, self.screens(config)[0])
+        sent = wall.without_own_keys(wall.strip_wrapper_meta(card))
+        self.assertEqual({'type': wall.SIZED_CARD, 'width': 533, 'height': 160, 'cards': [self.TILE]}, sent['cards'][0])
+        self.assertEqual({'type': 'vertical-stack', 'cards': [self.TILE]}, wall.without_sizes(sent))
+
+    def test_text_is_no_larger_than_leaves_room(self):
+        look = ('braun', True, None, (1, 4 / 3, 533, 320, 'androidx'), None, None, 'rich')
+        self.assertEqual((1, 1.15, 533, 320, 'androidx'), wall.rich_look(look)[3])
+        small = (*look[:3], (1, 1, 533, 320, 'androidx'), *look[4:])
+        self.assertEqual(small, wall.rich_look(small))
+
+    def test_a_finger_is_looked_up_with_the_text_its_screen_has(self):
+        at = (10, 20, 533, 4 / 3)
+        self.assertEqual((10, 20, 533, 1.15), wall.touched_on(self.screens()[0], at))
+        self.assertEqual(at, wall.touched_on('v0.p0-2', at))
+        self.assertIsNone(wall.touched_on(self.screens()[0], None))
+
+    def test_the_settings_and_details_stay_compact(self):
+        for config in (wall.settings_config([], None, 'classic', True, []),
+                       wall.details_config('light.a', 'on', {'friendly_name': 'A'}, None)):
+            self.assertEqual(set(), wall.rich_cards(config, 'rich'))
+
+    def test_a_device_design_keeps_its_place_on_a_shared_screen(self):
+        round_ = {'type': 'thermostat', 'entity': 'climate.study', 'design_id': 'pack:round'}
+        sent = wall.strip_wrapper_meta({'type': 'vertical-stack', 'cards': [round_, {**self.TILE, 'design_id': 'library:tile'}]})
+        self.assertEqual(['pack:round', None], [c.get('design_id') for c in sent['cards']])
+
+
 class SettingsTest(unittest.TestCase):
     DASHBOARDS = [{'url_path': 'dashboard-networks', 'title': 'Networks', 'default': True},
                   {'url_path': 'dashboard-energy', 'title': 'Energy', 'default': False}]

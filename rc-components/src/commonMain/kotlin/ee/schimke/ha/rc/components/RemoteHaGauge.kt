@@ -242,16 +242,17 @@ fun RemoteHaGaugeStacked(
     contentAlignment = RemoteAlignment.BottomCenter,
   ) {
     // Arc fills the box, but the diameter is capped so the
-    // visible half (= diameter / 2) only reaches ~60 % of the
-    // cell height. That leaves the lower ~40 % for the text
-    // overlay regardless of the cell's aspect ratio.
+    // visible half (= diameter / 2) only reaches about half of the
+    // cell height. That leaves the lower half for the text
+    // overlay regardless of the cell's aspect ratio, and keeps the
+    // value off the meter when the text is drawn a little larger.
     RemoteHaArcMeter(
       zones = gaugeZones(data),
       fraction = fraction,
       color = severityColor,
       modifier = RemoteModifier.fillMaxSize(),
       strokeWidthPx = 8f,
-      baseline = 0.6f,
+      baseline = 0.52f,
     )
     RemoteColumn(
       modifier = RemoteModifier.fillMaxWidth(),

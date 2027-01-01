@@ -28,6 +28,7 @@ import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.cards.PlacedDesignCardConverter
+import ee.schimke.ha.rc.cards.SizedCardConverter
 import ee.schimke.ha.rc.cards.defaultConverters
 import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.components.HaTheme
@@ -477,7 +478,7 @@ object CardDesignTemplates {
       ?.designRecipe(DesignProperties.parse(key.shape))
 
   internal val defaultTemplateRegistry: CardRegistry by lazy {
-    CardRegistry(defaultConverters() + PlacedDesignCardConverter())
+    CardRegistry(defaultConverters() + PlacedDesignCardConverter() + SizedCardConverter())
   }
 
   /**

@@ -4,7 +4,7 @@
 //! ```text
 //! terrazzo-wall-desktop [--out <directory>] [--demo | --server <url>]
 //!                       [--dashboard <url_path>] [--scale <number>] [--font-scale <number>]
-//!                       [--style <id>] [--keep-bar] [--panel <id>]
+//!                       [--style <id>] [--layout rich] [--keep-bar] [--panel <id>]
 //!                       [step…]
 //! ```
 //!
@@ -27,6 +27,8 @@
 //! `--scale 1.5 --font-scale 1.3333334` draws text at twice its size, and the rest at 1.5 times.
 //!
 //! `--style ev-dash` starts in that card style. The made-up home has only the one it was recorded in.
+//!
+//! `--layout rich` fills the screens with large cards. The made-up home was recorded without it.
 //!
 //! `--keep-bar` starts with the bar below the cards, as after a tap on its pin. The made-up home was
 //! recorded without it, so there cards come out narrower for it, or end below the bar.
@@ -99,6 +101,7 @@ fn run() -> Result<bool, Failure> {
     let mut scale = 1.0;
     let mut font_scale = 1.0;
     let mut style = None;
+    let mut layout = None;
     let mut keeps_bar = false;
     let mut panel = None;
     let mut steps = Vec::new();
@@ -114,6 +117,7 @@ fn run() -> Result<bool, Failure> {
             "--panel" => panel = Some(value()?),
             "--scale" => scale = value()?.parse()?,
             "--style" => style = Some(value()?),
+            "--layout" => layout = Some(value()?),
             "--font-scale" => font_scale = value()?.parse()?,
             _ => steps.push(argument),
         }
@@ -137,6 +141,7 @@ fn run() -> Result<bool, Failure> {
         height: HEIGHT,
         scale,
         font_scale,
+        layout: layout.unwrap_or(config.layout.clone()),
         keeps_bar,
         identity: panel.map(|id| Identity {
             id,
