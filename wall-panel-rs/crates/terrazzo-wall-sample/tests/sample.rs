@@ -65,7 +65,7 @@ impl Panel {
                 }
                 Event::Status(status) => self.status = status,
                 // The sample home has no pictures.
-                Event::Picture | Event::Configured => {}
+                Event::Nothing | Event::Picture | Event::Configured => {}
             }
         }
     }

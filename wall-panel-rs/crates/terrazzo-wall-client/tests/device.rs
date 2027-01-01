@@ -315,6 +315,15 @@ fn it_fills_its_screens_with_rich_cards_when_told() {
     let mut home = running();
     with_own_dashboard(&mut home, &json!({"layout": "rich"}));
     assert!(home.settle().path.contains("&layout=rich"));
+    home.wait(0);
+    home.wait(400);
+    let report = home.next();
+    assert_eq!(
+        said(&report)["layout"],
+        "rich",
+        "the app shows what is in use"
+    );
+    home.answer(&report, &json!({"panel": {"cursor": "2.2"}}));
     // One from a newer integration is no reason to lose what it knows.
     home.tell(&json!({"cursor": "3.1", "settings": {"layout": "huge"}}));
     assert!(!home.settle().path.contains("&layout="));

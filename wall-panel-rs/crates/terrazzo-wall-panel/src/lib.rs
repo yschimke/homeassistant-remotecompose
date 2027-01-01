@@ -741,6 +741,7 @@ impl<C: PanelColor> WallPanel<C> {
             match event {
                 Event::Set { name, value } => values.push((name, value)),
                 Event::Show { design, .. } => self.show(&design, core::mem::take(&mut values)),
+                Event::Nothing => self.clear(),
                 Event::Picture => self.has_pictures = true,
                 Event::Configured => self.configure(),
                 Event::Status(status) => self.set_line(|panel| panel.trouble = status),
@@ -753,16 +754,23 @@ impl<C: PanelColor> WallPanel<C> {
         self.set_line(|_| {});
     }
 
-    fn show(&mut self, sha: &str, values: Vec<(String, Value)>) {
+    /// Takes the document off the screen.
+    fn clear(&mut self) {
         // A finger still down was on what goes.
         if matches!(self.hold, Hold::Maybe(..)) {
             self.hold = Hold::No;
         }
-        // The old one goes first: there may not be room for both.
         self.playing = None;
         self.is_stale = true;
         self.turned = None;
         self.since_turn = SinceTurn::Drawn;
+        self.problem.clear();
+        self.overlay.design_changed();
+    }
+
+    fn show(&mut self, sha: &str, values: Vec<(String, Value)>) {
+        // The old one goes first: there may not be room for both.
+        self.clear();
         let size = self.document_size();
         let problem = if let Some((mut ready, new)) = self.take_ahead(sha, &values) {
             ready.slots.push(&mut ready.live, new);
@@ -780,7 +788,6 @@ impl<C: PanelColor> WallPanel<C> {
                 Err(problem) => problem,
             }
         };
-        self.overlay.design_changed();
         // Neither is drawn ahead.
         self.is_stale |= self.overlay.is_out() || self.picker.is_some();
         self.set_line(|panel| panel.problem = problem);

@@ -708,6 +708,19 @@ fn it_says_which_screen_of_how_many_and_what_it_is_called() {
 }
 
 #[test]
+fn a_view_whose_cards_were_all_hidden_takes_what_was_on_away() {
+    let mut client = loaded(config());
+    events(&mut client);
+    let none = r#"{"cursor": "1-2", "etag": "e1", "screens": [], "cards": {}}"#;
+    answer(&mut client, API, 200, none);
+    let says = Event::Status("this view has nothing to show".into());
+    assert_eq!(events(&mut client), [Event::Nothing, says]);
+    let still = r#"{"cursor": "1-3", "etag": "e1", "cards": {}}"#;
+    answer(&mut client, API, 200, still);
+    assert_eq!(events(&mut client), [], "once");
+}
+
+#[test]
 fn a_view_without_a_title_has_its_dashboards() {
     let mut client = WallClient::new(config());
     answer(&mut client, &format!("{API}/dashboards"), 200, DASHBOARDS);

@@ -50,6 +50,7 @@ struct Shown {
     is_dark: bool,
     keeps_bar: bool,
     scales: [f32; 2],
+    layout: String,
 }
 
 /// How far Home Assistant has been told.
@@ -129,6 +130,7 @@ impl WallClient {
                 && other.is_dark == self.config.dark
                 && other.keeps_bar == self.config.keeps_bar
                 && other.scales == self.scales()
+                && other.layout == self.config.layout()
                 && other.dashboard == self.dashboard
                 && other.screen == self.screen().unwrap_or_default()
                 && other.style == self.config.style
@@ -146,6 +148,7 @@ impl WallClient {
             is_dark: self.config.dark,
             keeps_bar: self.config.keeps_bar,
             scales: self.scales(),
+            layout: self.config.layout().into(),
         }
     }
 

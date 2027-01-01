@@ -280,6 +280,8 @@ pub enum Event {
         /// The design's sha.
         design: String,
     },
+    /// The view has no screens now, as when all its cards were hidden: what is on goes.
+    Nothing,
     /// [`WallClient::picture`] has another picture for the document on screen.
     Picture,
     /// Home Assistant set the card style, or whether the bar stays: [`WallClient::style`] and
@@ -1148,6 +1150,9 @@ impl WallClient {
         }
         self.drop_designs();
         let Some(now) = self.screens.get(self.current) else {
+            if is_listed {
+                self.events.push_back(Event::Nothing);
+            }
             self.say("this view has nothing to show".into());
             return Ok(panel);
         };
