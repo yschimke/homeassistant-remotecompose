@@ -354,6 +354,32 @@ test("a thermostat's + stays on its own entity, and asks what its tap asks", asy
   }
 });
 
+test("a set point still waiting its turn is never sent from the next person's account", async () => {
+  const card = host();
+  card.hasAttribute = (name) => card.attributes.has(name);
+  Object.assign(card, { render() {}, stop() {}, start() {}, inputDrafts: new Map() });
+  card.forgetSetPoints();
+  const states = { 'climate.hall': { state: 'heat', attributes: { temperature: 22 } } };
+  const calls = [];
+  let answer;
+  const person = (id) => ({
+    states, themes: {}, user: { id },
+    callService: (domain, service, data) => { calls.push([id, data.temperature]); return new Promise((resolve) => { answer = resolve; }); },
+  });
+  const to = (temperature) => ({
+    kind: 'CallService', domain: 'climate', service: 'set_temperature', entityId: 'climate.hall', serviceData: { temperature }, entityAction: true,
+  });
+  card.setConfig({ card: { type: 'thermostat', entity: 'climate.hall' } });
+  card.hass = person('first');
+  const tapped = card.tap(to(22.5));
+  await card.tap(to(23));
+  card.hass = person('second');
+  answer();
+  await tapped;
+  assert.deepEqual(calls, [['first', 22.5]]);
+  assert.equal(card.states['climate.hall'].attributes.temperature, 22);
+});
+
 test("a row's own confirmation is asked, and the card's for everything else", async () => {
   const card = host();
   card.hasAttribute = (name) => card.attributes.has(name);

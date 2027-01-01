@@ -457,7 +457,7 @@ export class RemoteComposeCard extends HaCardElement {
     const previous = this._hass;
     const wasAuthenticated = !!previous;
     const accountChanged = this._hass?.user?.id != null && this._hass.user.id !== hass?.user?.id;
-    if (accountChanged) { this.inputDrafts.clear(); this.stop(); }
+    if (accountChanged) { this.inputDrafts.clear(); this.forgetSetPoints(); this.stop(); }
     this._hass = hass;
     // Home Assistant's own unit system, for a design that shows its unit (a °F thermostat).
     this.hostValues = hostValuesFromConfig(hass.config);
@@ -639,7 +639,8 @@ export class RemoteComposeCard extends HaCardElement {
           // Keep HA's full target (entity arrays, area/device/floor IDs) and service data. An
           // entity action (a garage door's Close) runs on the card's own entity, never the tap's.
           const target = action.entityAction ? call.target : configured?.target ?? call.target;
-          await this._hass.callService(call.domain, call.service, call.service_data, target);
+          await this.sendCall({ ...call, target },
+            () => this._hass.callService(call.domain, call.service, call.service_data, target));
         }
       }
     } catch (error) {
