@@ -87,8 +87,8 @@ macro_rules! log {
 pub(crate) fn print(what: fmt::Arguments<'_>) {
     let ms = Instant::now().as_millis();
     if let Some(log) = kept_log() {
-        // The other core may print too.
-        critical_section::with(|_| log.line(ms, what));
+        // The other core may print too. A few bytes at a time, as the screen's next rows wait.
+        log.line_in(ms, what, |work| critical_section::with(|_| work()));
     }
     println!("{}.{:03} {what}", ms / 1000, ms % 1000);
 }

@@ -80,6 +80,24 @@ pub struct Display {
     pub resyncs: u32,
     /// When that last happened, by the panel's clock, or 0.
     pub resync_at_ms: u64,
+    /// What led to the last few of those, the newest first.
+    pub slips: [Option<Slip>; 6],
+}
+
+/// Why rows were out of step: the screen's next rows are copied by an interrupt, and something held
+/// it up, or the copy took too long. `addr2line` turns the addresses into code, given the build's ELF.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Slip {
+    /// When it was noticed, by the panel's clock.
+    pub at_ms: u64,
+    /// The longest time between two of those interrupts. About 260 is right, and 1,000 is too long.
+    pub wait_us: u32,
+    /// What ran as that ended.
+    pub at: u32,
+    /// Where that returns to.
+    pub from: u32,
+    /// The longest copy.
+    pub copy_us: u32,
 }
 
 /// Free memory, in bytes.
