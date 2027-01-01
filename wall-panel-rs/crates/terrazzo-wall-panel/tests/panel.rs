@@ -214,6 +214,43 @@ fn a_status_goes_over_the_design_and_away_again() {
 }
 
 #[test]
+fn a_view_without_cards_is_black_until_one_comes_back() {
+    let size = Size::new(400, 120);
+    let mut panel = panel(size, &[(&design("tile"), &values("tile"))]);
+    let mut screen = Screen::new(size.width, size.height);
+    draw(&mut panel, &mut screen, 0);
+    // Long enough for what moves to be still.
+    draw(&mut panel, &mut screen, 5000);
+    let card = screen.pixels.clone();
+
+    let none = br#"{"cursor": "2", "etag": "e", "screens": [], "cards": {}}"#;
+    answer(&mut panel, 200, none);
+    assert!(draw(&mut panel, &mut screen, 6000).is_drawn);
+    assert_eq!(panel.status(), "this view has nothing to show");
+    assert_eq!(screen.painted(), screen.pixels.len());
+    let (above, line) = screen.pixels.split_at(400 * 90);
+    assert!(above.iter().all(|&pixel| pixel == Rgb565::BLACK));
+    assert!(line.iter().any(|&pixel| pixel != Rgb565::BLACK));
+    assert!(!draw(&mut panel, &mut screen, 7000).is_drawn, "once");
+    // There is nothing under a finger.
+    tap(&mut panel, 200.0, 28.0);
+    assert!(!panel.is_waiting());
+
+    let back = format!(
+        r#"{{"cursor": "3", "etag": "e", "screens": ["s0"],
+            "cards": {{"s0": {{"design": "design-0", "rc": "/rc/0", "values": {}}}}}}}"#,
+        values("tile")
+    );
+    answer(&mut panel, 200, back.as_bytes());
+    assert_eq!(panel.status(), "", "the design was kept");
+    // The tap showed the overlay, which goes by itself.
+    draw(&mut panel, &mut screen, 8000);
+    draw(&mut panel, &mut screen, 60_000);
+    draw(&mut panel, &mut screen, 65_000);
+    assert!(screen.pixels == card);
+}
+
+#[test]
 fn a_swipe_from_an_edge_turns_the_page() {
     let tile = design("tile");
     let mut panel = panel(TILE, &[(&tile, "{}"), (&tile, "{}")]);
