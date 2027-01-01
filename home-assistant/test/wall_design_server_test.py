@@ -645,6 +645,109 @@ class WallDesignServerTest(PanelTest):
         self.assertEqual({'card.md.0': 'Who', 'card.md.1': 'Pat: home', 'card.md.2': '21.5 °C'}, values)
 
 
+class RichLayoutTest(PanelTest):
+    """A panel that asks for the rich layout."""
+    DIAL = {'type': 'thermostat', 'entity': 'climate.study', 'name': 'Study'}
+
+    def setUp(self):
+        super().setUp()
+        self.addon = {'state': 'started', 'hostname': 'abc-card-designs'}
+        self.hass.states['climate.study'] = state('climate.study', 'heat', temperature=20, current_temperature=19)
+        self.hass.states['sensor.power'] = state('sensor.power', '5', unit_of_measurement='W', state_class='measurement')
+        registry = types.SimpleNamespace(async_get=lambda entity: None)
+        helpers = types.ModuleType('homeassistant.helpers')
+        helpers.entity_registry = types.SimpleNamespace(async_get=lambda hass: registry)
+        patch = mock.patch.dict(sys.modules, {
+            'homeassistant': types.ModuleType('homeassistant'), 'homeassistant.helpers': helpers})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.show({'type': 'tile', 'entity': 'climate.study', 'name': 'Study'}, {'type': 'tile', 'entity': 'light.kitchen'})
+
+    def show(self, *cards, **dashboard):
+        config = {**dashboard, 'views': [{'cards': list(cards)}]}
+        wall.edits.visible_dashboards = lambda hass, user: {'wall': (Dashboard(config), {})}
+
+    def poll(self, **look):
+        self.request.query = {'wait': '0', 'screens': '0', 'density': '1', 'font_scale': '1.3333334',
+                              'width': '533', 'height': '320', 'layout': 'rich', **look}
+        with mock.patch.object(wall, '_recorded', self.recorded):
+            return asyncio.run(wall.WallValuesView(self.hass).get(self.request, 'wall')).data
+
+    async def recorded(self, hass, windows, sources=None):
+        return {entity: ['4', '5'] for entity in windows}
+
+    def sized(self):
+        """The cards with a size in the last request."""
+        def find(card):
+            if card['type'] == wall.wall_api.SIZED_CARD:
+                return [card]
+            return [found for child in card.get('cards', []) for found in find(child)]
+        return find(self.session.calls[-1].json['card'])
+
+    def test_a_climate_tile_is_sent_as_a_dial_of_its_places_size(self):
+        answer = self.poll()
+        dial, tile = self.sized()
+        self.assertEqual({'type': wall.wall_api.SIZED_CARD, 'width': 262, 'height': 320, 'cards': [self.DIAL]}, dial)
+        self.assertEqual('tile', tile['cards'][0]['type'])
+        self.assertEqual(1, len(answer['screens']))
+        self.assertEqual(1.15, self.session.calls[-1].json['player']['display']['fontScale'])
+
+    def test_a_dashboard_that_says_compact_stays_so(self):
+        self.show({'type': 'tile', 'entity': 'climate.study'}, terrazzo_layout='compact')
+        self.poll()
+        self.assertEqual([], self.sized())
+        self.assertNotIn('terrazzo_layout', json.dumps(self.session.calls[-1].json))
+
+    def test_one_that_says_rich_is_so_on_any_panel(self):
+        self.show({'type': 'tile', 'entity': 'climate.study'}, terrazzo_layout='rich')
+        self.poll(layout='')
+        self.assertEqual(1, len(self.sized()))
+
+    def test_a_measured_sensor_gets_its_graph_and_readings(self):
+        self.show({'type': 'tile', 'entity': 'sensor.power'})
+        self.poll()
+        self.assertEqual('sensor', self.sized()[0]['cards'][0]['type'])
+        self.assertEqual({'sensor.power': ['4', '5']}, self.session.calls[-1].json['history'])
+
+    def test_one_with_no_readings_stays_a_tile(self):
+        self.show({'type': 'tile', 'entity': 'sensor.power'})
+        with mock.patch.object(self, 'recorded', mock.AsyncMock(return_value={})):
+            self.poll()
+        self.assertEqual('tile', self.sized()[0]['cards'][0]['type'])
+
+    def test_a_sensor_that_is_known_later_is_packed_again(self):
+        self.show({'type': 'tile', 'entity': 'sensor.late'})
+        self.poll()
+        self.assertEqual('tile', self.sized()[0]['cards'][0]['type'])
+        self.hass.states['sensor.late'] = state('sensor.late', '40', unit_of_measurement='%')
+        wall._wall(self.hass)._state_changed(types.SimpleNamespace(data={'entity_id': 'sensor.late'}))
+        self.poll()
+        self.assertEqual('gauge', self.sized()[0]['cards'][0]['type'])
+
+    def test_a_server_from_before_sizes_gets_the_cards_as_they_come(self):
+        ask = wall._ask_resolve
+
+        async def older(*sent):
+            return (404, None) if wall.wall_api.has_sizes(sent[-1]) else await ask(*sent)
+        with mock.patch.object(wall, '_ask_resolve', older):
+            answer = self.poll()
+        self.assertEqual(1, len(answer['screens']))
+        self.assertEqual([], answer['left_out'])
+        self.assertEqual([self.DIAL, {'type': 'tile', 'entity': 'light.kitchen'}],
+                         [stack['cards'][0] for stack in self.session.calls[-1].json['card']['cards']])
+
+    def test_a_card_without_a_design_leaves_the_others_their_screen(self):
+        self.show({'type': 'tile', 'entity': 'climate.study'}, {'type': 'custom:odd'}, {'type': 'tile', 'entity': 'light.kitchen'})
+        ask = wall._ask_resolve
+
+        async def picky(*sent):
+            return (404, None) if 'custom:odd' in json.dumps(sent[-1]) else await ask(*sent)
+        with mock.patch.object(wall, '_ask_resolve', picky):
+            answer = self.poll()
+        self.assertEqual(1, len(answer['left_out']), answer)
+        self.assertEqual(['thermostat', 'tile'], sorted(c['cards'][0]['type'] for c in self.sized()))
+
+
 GARAGE = {'type': 'custom:remote-compose-card', 'design_id': 'user:door', 'card': {
     'type': 'tile', 'entity': 'cover.garage', 'tap_action': {'action': 'more-info'}}}
 ENTRY = {'designId': 'user:door', 'sha256': 'd' * 64, 'bytes': 3, 'slots': 1}
