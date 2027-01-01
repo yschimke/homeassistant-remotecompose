@@ -813,6 +813,45 @@ object Fixtures {
     )
   }
 
+  /** A boiler's day as words beside a temperature, ending at the previews' frozen now. */
+  val boilerHistory: HaSnapshot = run {
+    val end = Instant.parse("2026-05-05T10:08:00Z")
+    fun at(hoursAgo: Double) =
+      Instant.fromEpochSeconds(end.epochSeconds - (hoursAgo * 3600).toLong())
+    val runs =
+      listOf(
+        24.0 to "Idle",
+        20.0 to "Heating",
+        15.5 to "Pump only",
+        14.5 to "Idle",
+        11.0 to "Off",
+        8.0 to "unavailable",
+        7.0 to "Heating",
+        2.0 to "Pump only",
+        1.0 to "Heating",
+      )
+    temperatureHistory.copy(
+      states =
+        temperatureHistory.states +
+          ("select.boiler" to
+            EntityState(
+              "select.boiler",
+              "Heating",
+              JsonObject(
+                mapOf(
+                  "friendly_name" to JsonPrimitive("Boiler"),
+                  "options" to
+                    JsonArray(listOf("Idle", "Pump only", "Heating", "Off").map(::JsonPrimitive)),
+                ),
+              ),
+            )),
+      history =
+        temperatureHistory.history +
+          ("select.boiler" to
+            runs.map { (ago, state) -> ee.schimke.ha.model.HistoryPoint(at(ago), state) }),
+    )
+  }
+
   /**
    * Electricity meters with long friendly names, where only the solar series has recorder history:
    * the history-graph's per-row `name:` overrides and its one-line empty rows.

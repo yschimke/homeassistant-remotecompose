@@ -11,17 +11,25 @@ import ee.schimke.ha.model.arrayOrNull
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.CardSnapshotBindings
 import ee.schimke.ha.rc.DesignTemplateInput
+import ee.schimke.ha.rc.HaClock
 import ee.schimke.ha.rc.HaStateColor
+import ee.schimke.ha.rc.LocalHaClock
+import ee.schimke.ha.rc.SystemHaClock
+import ee.schimke.ha.rc.TemplateHaClock
 import ee.schimke.ha.rc.cardDataSignature
 import ee.schimke.ha.rc.cardEntityIds
 import ee.schimke.ha.rc.components.HISTORY_PLOT_HEIGHT_DP
 import ee.schimke.ha.rc.components.HaHistoryGraphData
 import ee.schimke.ha.rc.components.HaHistoryGraphRow
+import ee.schimke.ha.rc.components.HaStateRun
 import ee.schimke.ha.rc.components.LiveValues
+import ee.schimke.ha.rc.components.STATE_BAR_HEIGHT_DP
 import ee.schimke.ha.rc.components.placeholderTitle
 import ee.schimke.ha.rc.design.DesignedCardConverter
 import ee.schimke.ha.rc.formatFixed
+import ee.schimke.ha.rc.formatState
 import kotlin.math.roundToLong
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -49,22 +57,26 @@ class HistoryGraphCardConverter : DesignedCardConverter() {
   override fun naturalHeightDp(card: CardConfig, snapshot: HaSnapshot): Int {
     val ids = entityIds(card)
     val title = if (card.raw["title"] != null) 24 else 0
-    val graphed = ids.count { SeriesDesign.hasData(snapshot, it) }
-    // No series has a line: one empty-state message plus a line of names.
+    val lines = ids.count { SeriesDesign.hasData(snapshot, it) }
+    val bars = ids.count { StateHistory.hasBar(snapshot.history[it].orEmpty()) }
+    val graphed = lines + bars
+    // No series has a graph: one empty-state message plus a line of names.
     if (ids.isNotEmpty() && graphed == 0) return title + 16 + 44 + 20
     // Per graphed row: ~24 dp of label and spacing over the trace; ~22 dp per empty row (label
     // only), + range label + padding.
     val graphedRow = 24 + HISTORY_PLOT_HEIGHT_DP
-    return title + 16 + graphedRow * graphed.coerceAtLeast(1) + 22 * (ids.size - graphed) + 20
+    val rows =
+      if (graphed == 0) graphedRow else graphedRow * lines + (24 + STATE_BAR_HEIGHT_DP) * bars
+    return title + 16 + rows + 22 * (ids.size - graphed) + 20
   }
 
   /**
    * A history graph renders from a card design: per row, the entity's [EntityDesign] properties
-   * (accent) and whether it has a line ([SeriesDesign]); plus the row count and whether there is a
-   * title. Whether every row has no line (the card-level empty state) follows from those. Names
-   * (`<slot>.name`, a row's `name:` else its friendly name), summaries (`<slot>.summary`), samples,
-   * ranges, the title, the range label (`card.range`) and the empty-state message (`card.empty`)
-   * are bindings.
+   * (accent) and whether it has a line ([SeriesDesign]) or a bar of states ([StateHistory]); plus
+   * the row count and whether there is a title. Whether every row has neither (the card-level empty
+   * state) follows from those. Names (`<slot>.name`, a row's `name:` else its friendly name),
+   * summaries (`<slot>.summary`), samples, ranges, the title, the range label (`card.range`) and
+   * the empty-state message (`card.empty`) are bindings.
    */
   override fun designProperties(card: CardConfig, snapshot: HaSnapshot): DesignProperties? {
     if (!TEMPLATE_CONFIG_KEYS.containsAll(card.raw.keys)) return null
@@ -76,7 +88,7 @@ class HistoryGraphCardConverter : DesignedCardConverter() {
       enum(EntityDesign.COUNT, ids.size)
       ids.forEachIndexed { i, id ->
         with(EntityDesign) { if (!entity("e$i.", id, null, snapshot)) ok = false }
-        enum("e$i.${SeriesDesign.HAS_DATA}", if (SeriesDesign.hasData(snapshot, id)) 1 else 0)
+        enum("e$i.${SeriesDesign.HAS_DATA}", graphKind(snapshot, id))
       }
     }
     return properties.takeIf { ok }
@@ -99,7 +111,11 @@ class HistoryGraphCardConverter : DesignedCardConverter() {
     val history =
       entities.withIndex().associate { (i, e) ->
         e.entityId to
-          SeriesDesign.placeholderHistory(properties["e$i.${SeriesDesign.HAS_DATA}"] == "1")
+          when (properties["e$i.${SeriesDesign.HAS_DATA}"]) {
+            STATE_BAR.toString() -> listOf(HistoryPoint(TemplateHaClock.now(), "state"))
+            else ->
+              SeriesDesign.placeholderHistory(properties["e$i.${SeriesDesign.HAS_DATA}"] == "1")
+          }
       }
     return DesignTemplateInput(
       card,
@@ -107,7 +123,15 @@ class HistoryGraphCardConverter : DesignedCardConverter() {
     )
   }
 
-  override fun designBindings(card: CardConfig, snapshot: HaSnapshot): CardSnapshotBindings {
+  override fun designBindings(card: CardConfig, snapshot: HaSnapshot): CardSnapshotBindings =
+    designBindings(card, snapshot, SystemHaClock)
+
+  /** [clock] is where a state bar's window ends, the same one [historyData] reads. */
+  override fun designBindings(
+    card: CardConfig,
+    snapshot: HaSnapshot,
+    clock: HaClock,
+  ): CardSnapshotBindings {
     val ids = entityIds(card)
     val strings = buildMap {
       put("card.range", historyRangeLabel(card))
@@ -115,7 +139,7 @@ class HistoryGraphCardConverter : DesignedCardConverter() {
       val names = historyRowNames(card, snapshot)
       ids.forEachIndexed { i, id ->
         val slot = CardDesignSlots.slotId(CardDesignSlots.domainOf(id), i)
-        put("$slot.summary", summarise(snapshot.history[id].orEmpty()))
+        put("$slot.summary", summarise(id, snapshot))
         put("$slot.name", names[i])
       }
     }
@@ -123,7 +147,11 @@ class HistoryGraphCardConverter : DesignedCardConverter() {
       strings,
       emptyMap(),
       emptyMap(),
-      SeriesDesign.slotBindings(ids, snapshot),
+      SeriesDesign.slotBindings(ids, snapshot) +
+        ids.flatMapIndexed { i, id ->
+          val slot = CardDesignSlots.slotId(CardDesignSlots.domainOf(id), i)
+          StateHistory.bindings(slot, stateRuns(card, snapshot, id, clock)).toList()
+        },
     )
   }
 
@@ -132,6 +160,7 @@ class HistoryGraphCardConverter : DesignedCardConverter() {
   internal fun historyData(card: CardConfig, snapshot: HaSnapshot): HaHistoryGraphData {
     val title = card.raw["title"]?.primitiveOrNull?.content
     val ids = entityIds(card)
+    val clock = LocalHaClock.current
 
     val names = historyRowNames(card, snapshot)
     val rows = ids.mapIndexed { i, id ->
@@ -143,9 +172,10 @@ class HistoryGraphCardConverter : DesignedCardConverter() {
         entityId = id,
         name = name,
         // Its own binding, not `<id>.state`: the summary describes the history, not the state.
-        summary = LiveValues.named(id, "summary", summarise(history)),
+        summary = LiveValues.named(id, "summary", summarise(id, snapshot)),
         accent = HaStateColor.activeFor(entity),
         points = numeric,
+        stateRuns = stateRuns(card, snapshot, id, clock),
       )
     }
 
@@ -158,10 +188,35 @@ class HistoryGraphCardConverter : DesignedCardConverter() {
   }
 }
 
-private fun summarise(points: List<HistoryPoint>): String {
+/** What a row draws, as its [SeriesDesign.HAS_DATA]: a line, a bar of states, or nothing. */
+private fun graphKind(snapshot: HaSnapshot, id: String): Int =
+  when {
+    SeriesDesign.hasData(snapshot, id) -> 1
+    StateHistory.hasBar(snapshot.history[id].orEmpty()) -> STATE_BAR
+    else -> 0
+  }
+
+/** [id]'s state bar over the card's window, which ends now. */
+private fun stateRuns(
+  card: CardConfig,
+  snapshot: HaSnapshot,
+  id: String,
+  clock: HaClock,
+): List<HaStateRun> {
+  val end = clock.now()
+  val start = end - (hoursToShow(card) * 3600).seconds
+  return StateHistory.runs(snapshot.history[id].orEmpty(), snapshot.states[id], start, end)
+}
+
+/** The row's text at the right: a line's range, or the state a bar ends in. */
+private fun summarise(id: String, snapshot: HaSnapshot): String {
+  val points = snapshot.history[id].orEmpty()
   if (points.isEmpty()) return "no data"
   val numeric = points.mapNotNull { it.state.toDoubleOrNull() }
-  if (numeric.isEmpty()) return "${points.size} samples"
+  if (numeric.isEmpty()) {
+    val last = points.maxBy { it.ts }.state
+    return snapshot.states[id]?.let { formatState(it, snapshot) } ?: last
+  }
   val min = numeric.min()
   val max = numeric.max()
   val fmt: (Double) -> String = { d -> decimalText(d, 1) }
@@ -198,6 +253,8 @@ internal fun historyRowNames(card: CardConfig, snapshot: HaSnapshot): List<Strin
   }
 
 private val TEMPLATE_CONFIG_KEYS = setOf("type", "title", "entities", "hours_to_show")
+/** [SeriesDesign.HAS_DATA] of a row that draws a bar of states. */
+private const val STATE_BAR = 2
 private const val HAS_TITLE = "has_title"
 private const val DEFAULT_HOURS = 24.0
 

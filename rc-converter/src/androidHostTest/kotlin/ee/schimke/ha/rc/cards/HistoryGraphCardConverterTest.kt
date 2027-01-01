@@ -1,11 +1,14 @@
 package ee.schimke.ha.rc.cards
 
+import androidx.compose.ui.graphics.Color
 import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.ha.design.CardDesignSlots
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
+import ee.schimke.ha.rc.FixedHaClock
+import ee.schimke.ha.rc.HaStateColor
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -93,7 +96,87 @@ val HistoryGraphCardConverterTest by testSuite {
     assertTrue(h(allEmpty) < h(partly), "all-empty ${h(allEmpty)} < partly ${h(partly)}")
     assertTrue(h(partly) < h(full), "partly ${h(partly)} < full ${h(full)}")
   }
+
+  test("a text state draws a bar, bound run by run") {
+    val snapshot = boiler("Idle" to 0, "Heating" to 12, "Pump only" to 18)
+    val clock = FixedHaClock(at(24))
+    val bindings = converter.designBindings(boilerCard, snapshot, clock)
+    val slot = CardDesignSlots.slotId("sensor", 0)
+    assertEquals(0.5f, bindings.floats["$slot.run_start.1"])
+    assertEquals(0.75f, bindings.floats["$slot.run_start.2"])
+    assertEquals(1f, bindings.floats["$slot.run_start.3"])
+    // Heating is red.
+    assertEquals(Color(0xFFF44336).red, bindings.floats["$slot.run_color.1.r"])
+    assertEquals(Color(0xFFF44336).green, bindings.floats["$slot.run_color.1.g"])
+    // The row says the state now, not how many samples there are.
+    assertEquals("Pump only", bindings.strings["$slot.summary"])
+  }
+
+  test("how often a state changed is not structure") {
+    val once = assertNotNull(converter.designProperties(boilerCard, boiler("Idle" to 0)))
+    val often = boiler("Idle" to 0, "Heating" to 12, "Idle" to 18)
+    assertEquals(once, converter.designProperties(boilerCard, often))
+    val none = converter.designProperties(boilerCard, boiler("unavailable" to 0))
+    assertTrue(once != none, "no value draws no bar")
+    val template = assertNotNull(converter.designTemplate(once))
+    assertEquals(once, converter.designProperties(template.card, template.snapshot))
+  }
+
+  test("runs hold from before the window, join repeats and drop flickers first") {
+    fun spans(vararg states: Pair<String, Int>, limit: Int = 24) =
+      StateHistory.spans(states.map { (s, h) -> HistoryPoint(at(h), s) }, at(10), at(20), limit)
+        .map { it.start to it.state }
+    assertEquals(listOf(0f to "b"), spans("a" to 2, "b" to 5))
+    assertEquals(listOf(0f to "a", 0.5f to "b"), spans("a" to 2, "a" to 12, "b" to 15))
+    assertEquals(listOf(0.5f to "a"), spans("a" to 15))
+    assertEquals(
+      listOf(0f to "a", 0.6f to "b"),
+      spans("a" to 10, "b" to 13, "a" to 14, "b" to 16, limit = 2),
+    )
+  }
+
+  test("states keep their meaning whatever the entity") {
+    val boiler = boiler("Idle" to 0).states.values.single()
+    val plain = state("sensor.boiler_status")
+    for (entity in listOf(boiler, plain, null)) {
+      assertEquals(Color(0xFFF44336), HaStateColor.timelineFor(entity, "Heating"))
+      val others = listOf("Idle", "Pump only", "Off").map { HaStateColor.timelineFor(entity, it) }
+      assertEquals(3, others.toSet().size)
+      assertTrue(Color(0xFFF44336) !in others)
+    }
+    assertEquals(Color(0xFFF4BD4A), HaStateColor.timelineFor(boiler, "Pump only"))
+  }
 }
+
+private fun at(hour: Int) = Instant.fromEpochSeconds(hour * 3600L)
+
+private val boilerCard =
+  CardConfig(
+    type = "history-graph",
+    raw =
+      buildJsonObject {
+        put("type", "history-graph")
+        putJsonArray("entities") { add("sensor.boiler") }
+      },
+  )
+
+private fun boiler(vararg states: Pair<String, Int>) =
+  HaSnapshot(
+    states =
+      mapOf(
+        "sensor.boiler" to
+          EntityState(
+            "sensor.boiler",
+            states.last().first,
+            buildJsonObject {
+              putJsonArray("options") {
+                listOf("Idle", "Pump only", "Heating", "Off").forEach(::add)
+              }
+            },
+          ),
+      ),
+    history = mapOf("sensor.boiler" to states.map { (s, h) -> HistoryPoint(at(h), s) }),
+  )
 
 private val converter = HistoryGraphCardConverter()
 

@@ -76,7 +76,7 @@ enum class HaComponentSlot {
    * picks its own.
    */
   Layouts,
-  /** Graph rows: a history sparkline and a statistics bar row ([HaChartRenderer]). */
+  /** Graph rows: a sparkline, a statistics bar row and a state bar ([HaChartRenderer]). */
   Charts,
   /** The heading card, a markdown note's material and its title ([HaTextSurfaceRenderer]). */
   TextSurfaces,

@@ -388,12 +388,16 @@ data class HaHistoryGraphData(
 val HaHistoryGraphRow.hasLine: Boolean
   get() = points.size >= 2
 
+/** Whether [this] row draws anything under its name: a line, or a bar of its states. */
+val HaHistoryGraphRow.hasGraph: Boolean
+  get() = hasLine || stateRuns.isNotEmpty()
+
 /**
- * Whether the card shows its single empty state: it has rows and none of them draws a line. When
+ * Whether the card shows its single empty state: it has rows and none of them draws a graph. When
  * only some rows are empty, those rows shrink to one line each and the others keep their graphs.
  */
 val HaHistoryGraphData.allSeriesEmpty: Boolean
-  get() = rows.isNotEmpty() && rows.none { it.hasLine }
+  get() = rows.isNotEmpty() && rows.none { it.hasGraph }
 
 /**
  * Whether [RemoteHaHistoryGraph] replaces its rows with the single empty state: only when the
@@ -411,7 +415,18 @@ data class HaHistoryGraphRow(
   val accent: Color,
   /** Numeric samples in order. Fewer than two → the row is one line: its name and summary. */
   val points: List<Float>,
+  /**
+   * A text state's history (a boiler's `Heating` and `Idle`), drawn as a bar of coloured runs when
+   * there is no line: at most [MAX_STATE_RUNS], in order of time.
+   */
+  val stateRuns: List<HaStateRun> = emptyList(),
 )
+
+/** One state held for a while: from [start] (the fraction of the window, 0 to 1) to the next. */
+data class HaStateRun(val start: Float, val color: Color)
+
+/** How many runs every state bar draws, whatever the history: the unused ones have no width. */
+const val MAX_STATE_RUNS: Int = 24
 
 /**
  * `custom:ha-bambulab-print_status-card` model — current print job hero tile. The progress ring is

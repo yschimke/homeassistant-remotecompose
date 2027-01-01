@@ -25,6 +25,9 @@ import ee.schimke.ha.rc.components.NeutralAccentAlpha
 import ee.schimke.ha.rc.components.currentHaUberTheme
 import ee.schimke.ha.rc.components.haLegibleInDark
 import ee.schimke.ha.rc.components.haNeutralAccent
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * Approximation of HA's `stateColor(entity)` used by `hui-tile-card` (see
@@ -227,6 +230,62 @@ object HaStateColor {
         )
       else -> color?.rc ?: haNeutralAccent()
     }
+
+  /**
+   * [state]'s colour on a bar of [entity]'s history. Words that mean something keep their meaning
+   * on any entity: heating is red, cooling blue, off and its like neutral, no value faint. Anything
+   * else has a colour of its own: by its place in the entity's `options`, as Home Assistant colours
+   * a select's history, else by the word itself, so it never changes as the window moves.
+   */
+  fun timelineFor(entity: EntityState?, state: String): Color {
+    if (!HaLiveBindings.isAvailable(state)) return Unavailable.copy(alpha = 0.3f)
+    val held = entity?.copy(state = state)
+    when (held?.toTyped()?.isActive) {
+      true -> return activeFor(held)
+      false -> return inactiveFor(entity) ?: MutedState
+      null -> Unit
+    }
+    val word = state.trim().lowercase()
+    when (word) {
+      "heating",
+      "heat" -> return Red
+      "cooling",
+      "cool" -> return Color(0xFF2196F3)
+      "off",
+      "closed",
+      "inactive",
+      "not_home" -> return MutedState
+    }
+    val options =
+      (entity?.attributes?.get("options") as? JsonArray)?.map {
+        (it as? JsonPrimitive)?.contentOrNull
+      }
+    val index = options?.indexOf(state) ?: -1
+    return when {
+      index >= 0 -> StatePalette[index % StatePalette.size]
+      word == "idle" || word == "standby" -> StatePalette[0]
+      // Not the palette's first (idle) or its red, which reads as heating.
+      else -> WordPalette[word.hashCode().mod(WordPalette.size)]
+    }
+  }
+
+  /** An off state on a history bar: there, but not asking to be looked at. */
+  private val MutedState = Neutral.copy(alpha = 0.6f)
+
+  /** Home Assistant's `--color-1`, `--color-2`, … in order, for states with no meaning it knows. */
+  private val StatePalette =
+    listOf(
+      Color(0xFF4269D0),
+      Color(0xFFF4BD4A),
+      Color(0xFFFF725C),
+      Color(0xFF6CC5B0),
+      Color(0xFFA463F2),
+      Color(0xFFFF8AB7),
+      Color(0xFF9C6B4E),
+      Color(0xFF97BBF5),
+    )
+
+  private val WordPalette = StatePalette.drop(1) - Color(0xFFFF725C)
 
   /**
    * The colour of HVAC mode [mode] (`heat`, `cool`, …) — the colour a climate entity in that mode

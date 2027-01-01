@@ -672,6 +672,38 @@ private fun historyGraphCard() =
         "entities":["sensor.outside_temp","sensor.upstairs_temp"]}""",
   )
 
+// A text state draws a bar of coloured runs, heating in red.
+
+@Preview(
+  name = "history-graph state bar (light)",
+  showBackground = false,
+  widthDp = 381,
+  heightDp = 160,
+)
+@Composable
+fun HistoryGraphStateBar_Light() =
+  CardHost(HaTheme.Light) {
+    RenderChild(stateBarCard(), Fixtures.boilerHistory, RemoteModifier.fillMaxWidth())
+  }
+
+@Preview(
+  name = "history-graph state bar (dark)",
+  showBackground = false,
+  widthDp = 381,
+  heightDp = 160,
+)
+@Composable
+fun HistoryGraphStateBar_Dark() =
+  CardHost(HaTheme.Dark) {
+    RenderChild(stateBarCard(), Fixtures.boilerHistory, RemoteModifier.fillMaxWidth())
+  }
+
+private fun stateBarCard() =
+  card(
+    """{"type":"history-graph","title":"Boiler","hours_to_show":24,
+        "entities":["select.boiler","sensor.outside_temp"]}""",
+  )
+
 // Every series empty (recorder exclusions, a fresh install): one card-level
 // "No history in the last 2 weeks" with the series' names on one line below
 // it, instead of a "no data" + "No samples" pair per row. The canvas is
