@@ -1704,6 +1704,124 @@ export function serviceCallFor(action) {
   return null;
 }
 
+/** Each set point service, with the field it sends, which is the attribute that reports it. */
+const SET_POINTS = { 'climate.set_temperature': 'temperature', 'humidifier.set_humidity': 'humidity' };
+/** How long an accepted set point is shown without Home Assistant reporting it. */
+const SET_POINT_UNCONFIRMED_MS = 30_000;
+const SET_POINT_MAX_ROUNDING = 0.25;
+
+/**
+ * The set points the viewer has asked for and Home Assistant hasn't reported yet: a port of the
+ * app's `PendingSetPoints`. A thermostat behind a cloud service reports a new target seconds after
+ * it takes it; until then the card would show the old one, and a second tap would step from it
+ * again. A card draws from [applyTo], so it moves on the tap and the next tap steps on from there.
+ * The value goes when Home Assistant reports it ([observe]), refuses it, or says nothing for
+ * [SET_POINT_UNCONFIRMED_MS].
+ *
+ * Calls for one set point go one at a time and only the newest waits its turn, so quick taps don't
+ * flood a rate-limited service or land out of order.
+ */
+export class PendingSetPoints {
+  /** [changed] runs when what [applyTo] shows has changed; [unconfirmed] when a value is given up. */
+  constructor(changed = () => {}, unconfirmed = () => {}) {
+    this.changed = changed;
+    this.unconfirmed = unconfirmed;
+    this.pending = new Map();
+    this.waiting = new Map();
+    this.sending = new Set();
+    this.reported = {};
+  }
+
+  /** [states] with every asked-for set point in place of the one reported. */
+  applyTo(states) {
+    if (this.pending.size === 0) return states;
+    const shown = { ...states };
+    for (const { entityId, attribute, value } of this.pending.values()) {
+      const entity = shown[entityId];
+      if (entity) shown[entityId] = { ...entity, attributes: { ...entity.attributes, [attribute]: value } };
+    }
+    return shown;
+  }
+
+  /** Home Assistant's own [states], before [applyTo]: drops each set point they now report. */
+  observe(states) {
+    this.reported = states;
+    for (const key of [...this.pending.keys()]) this.settle(key);
+  }
+
+  settle(key) {
+    const asked = this.pending.get(key);
+    if (!asked) return;
+    const now = attrNumber(this.reported[asked.entityId], asked.attribute);
+    if (now !== asked.from) asked.moved = true;
+    // While a call is on its way, a matching report may be from before it.
+    if (this.sending.has(key) || !this.isReported(asked, now)) return;
+    // Back where it started (+ then −): the value between may still be on its way.
+    if (asked.value === asked.from && !asked.moved) return;
+    this.pending.delete(key);
+  }
+
+  isReported(asked, now) {
+    // A device may round what it was asked for, but one step short of it is not there yet.
+    return now !== null && Math.abs(now - asked.value) <= Math.min(SET_POINT_MAX_ROUNDING, asked.step / 4) + 1e-6;
+  }
+
+  /**
+   * Shows the set point [call] moves at once, and sends it with [send]. Null, having done nothing,
+   * for any other call; else a promise that rejects when the call fails.
+   */
+  submit(call, send) {
+    const entityId = call.target?.entity_id;
+    const attribute = SET_POINTS[`${call.domain}.${call.service}`];
+    const fields = Object.entries(call.service_data ?? {});
+    // With anything else in the call (a mode, a range, an area) more than the set point changes.
+    if (!attribute || typeof entityId !== 'string' || Object.keys(call.target).length !== 1) return null;
+    if (fields.length !== 1 || fields[0][0] !== attribute || typeof fields[0][1] !== 'number') return null;
+    const key = `${entityId} ${attribute}`;
+    const value = fields[0][1];
+    const earlier = this.pending.get(key);
+    const from = earlier ? earlier.from : attrNumber(this.reported[entityId], attribute);
+    const previous = earlier ? earlier.value : from;
+    const change = previous === null ? 0 : Math.abs(value - previous);
+    const steps = [earlier?.step, change].filter((step) => step > 1e-6);
+    this.pending.set(key, {
+      entityId, attribute, value, from, step: steps.length ? Math.min(...steps) : 0, moved: earlier?.moved ?? false,
+    });
+    this.waiting.set(key, send);
+    this.changed();
+    return this.sending.has(key) ? Promise.resolve() : this.drain(key);
+  }
+
+  async drain(key) {
+    this.sending.add(key);
+    try {
+      while (this.waiting.has(key)) {
+        const send = this.waiting.get(key);
+        this.waiting.delete(key);
+        await send();
+      }
+    } catch (error) {
+      this.waiting.delete(key);
+      this.pending.delete(key);
+      this.changed();
+      throw error;
+    } finally {
+      this.sending.delete(key);
+    }
+    this.settle(key);
+    this.changed();
+    const sent = this.pending.get(key);
+    if (!sent) return;
+    const timer = setTimeout(() => {
+      if (this.pending.get(key) !== sent) return;
+      this.pending.delete(key);
+      this.changed();
+      this.unconfirmed(sent.entityId);
+    }, SET_POINT_UNCONFIRMED_MS);
+    timer.unref?.();
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Entity actions: a port of ha-model's `CardEntityActions`, the named actions a design's control
 // sends on the card's own entity (a garage door's Close), resolved here against the real entity.
@@ -2666,6 +2784,7 @@ export class HaCardElement extends BaseElement {
 
   constructor() {
     super();
+    this.forgetSetPoints();
     this.states = {};
     this.pushed = new Map();
     this.inputDrafts = new Map();
@@ -2696,6 +2815,38 @@ export class HaCardElement extends BaseElement {
       <div class="status" part="status"></div>`;
     this.canvas = root.querySelector('canvas');
     this.statusLine = root.querySelector('.status');
+  }
+
+  /** What the card shows: what Home Assistant reports, with the set points just asked for. */
+  get states() {
+    return this.setPoints?.applyTo(this.reported) ?? this.reported;
+  }
+
+  set states(states) {
+    this.reported = states;
+    this.setPoints?.observe(states);
+  }
+
+  /** Start with no set point asked for: a new card, or another person's. */
+  forgetSetPoints() {
+    const setPoints = new PendingSetPoints(
+      () => { if (this.setPoints === setPoints) this.render(); },
+      (entityId) => {
+        if (this.setPoints !== setPoints) return;
+        const name = content(this.reported[entityId]?.attributes?.friendly_name) ?? entityId;
+        this.unconfirmed = `${name}: Home Assistant hasn't confirmed the change`;
+        this.setStatus(this.dataset.status, this.unconfirmed);
+      },
+    );
+    this.setPoints = setPoints;
+  }
+
+  /** Run [call] with [send], its set point shown at once; rejects when the call fails. */
+  async sendCall(call, send) {
+    // The last set point's note is about a value this tap has moved on from.
+    if (this.unconfirmed && this.statusLine?.textContent === this.unconfirmed) this.setStatus(this.dataset.status);
+    this.unconfirmed = null;
+    await (this.setPoints?.submit(call, send) ?? send());
   }
 
   connectedCallback() {
@@ -3062,7 +3213,8 @@ export class HaCardElement extends BaseElement {
     try {
       const unsubscribe = await session.connection.subscribeEntities(entityIds, (event) => {
         if (!current()) return;
-        applyEntitiesEvent(this.states, event);
+        applyEntitiesEvent(this.reported, event);
+        this.setPoints.observe(this.reported);
         this.render();
       });
       if (!current()) return unsubscribe();
@@ -3189,7 +3341,8 @@ export class HaCardElement extends BaseElement {
     const call = serviceCallFor(action);
     if (!call || this.hasAttribute('read-only') || !this.session) return;
     try {
-      await this.session.connection.callService(call);
+      const { connection } = this.session;
+      await this.sendCall(call, () => connection.callService(call));
     } catch (e) {
       this.setStatus(this.dataset.status, `ha-card: ${call.domain}.${call.service} failed: ${e.message}`);
     }

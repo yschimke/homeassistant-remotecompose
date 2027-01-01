@@ -608,3 +608,69 @@ test('the round thermostat\'s needle stays on its dial when the set point change
     await browser.close();
   }
 });
+
+test('a thermostat\'s + moves its dial on the tap and adds up, before Home Assistant reports it', async () => {
+  const dial = readFileSync(`${root}home-assistant/test/thermostat-controls-round.rc`);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 400, height: 400 }, deviceScaleFactor: 1 });
+    await page.route('https://ha.test/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('.js')) {
+        const name = path.split('/').pop();
+        const file = name === 'ha-card.js' ? `${root}embed/ha-card.js` : name === 'rc-player.js' ? playerPath : `${frontend}${name}`;
+        return route.fulfill({ contentType: 'text/javascript', body: readFileSync(file) });
+      }
+      if (path.endsWith('.rc')) return route.fulfill({ body: dial, contentType: 'application/octet-stream' });
+      return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta charset="utf-8">
+        <style>body{margin:0}remote-compose-card{display:block;width:280px}</style>
+        <script type="module" src="/terrazzo-static/remote-compose-card.js"></script>` });
+    });
+    await page.goto('https://ha.test/lovelace/0');
+    await page.evaluate(async () => {
+      await customElements.whenDefined('remote-compose-card');
+      window.calls = [];
+      window.hassAt = (temperature) => ({
+        states: { 'climate.study': { state: 'heat', attributes: {
+          friendly_name: 'Study', temperature, current_temperature: 19, min_temp: 5, max_temp: 35, hvac_action: 'idle' } } },
+        themes: { darkMode: false }, user: { id: 'user' },
+        // A thermostat behind a cloud service: no answer until the test gives one.
+        callService: (...args) => new Promise((resolve, reject) => calls.push({ args, resolve, reject })),
+      });
+      // What the dial reads: the numbers the player draws.
+      window.texts = [];
+      const { fillText } = CanvasRenderingContext2D.prototype;
+      CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) { texts.push(text); return fillText.call(this, text, ...rest); };
+      window.card = document.createElement('remote-compose-card');
+      card.setConfig({ type: 'custom:remote-compose-card', template_url: '/local/dial.rc',
+        card: { type: 'thermostat', entity: 'climate.study' } });
+      card.hass = hassAt(20);
+      document.body.append(card);
+    });
+    await page.waitForFunction(() => card.dataset.status === 'live' && card.player);
+    await page.waitForTimeout(500);
+    const height = await page.evaluate(() => card.canvas.clientHeight);
+    const plus = { x: 280 * 0.655, y: height * 0.79 };
+    const canvas = page.locator('remote-compose-card canvas');
+    const reads = (text) => page.waitForFunction((t) => texts.includes(t), text, { timeout: 2000 });
+    await page.evaluate(() => { texts.length = 0; });
+    await canvas.click({ position: plus });
+    await reads('20.5');
+    await canvas.click({ position: plus });
+    await reads('21');
+    const sent = () => page.evaluate(() => calls.map(({ args }) => args[2].temperature));
+    assert.deepEqual(await sent(), [20.5], 'the second waits for the first');
+    await page.evaluate(() => calls[0].resolve());
+    await page.waitForFunction(() => calls.length === 2);
+    assert.deepEqual(await sent(), [20.5, 21]);
+    // An update from before the change leaves the dial where the viewer put it.
+    await page.evaluate(() => { texts.length = 0; card.hass = { ...card._hass, states: hassAt(20).states }; });
+    assert.equal(await page.evaluate(() => card.states['climate.study'].attributes.temperature), 21);
+    // A call Home Assistant refuses puts the dial back and says so.
+    await page.evaluate(() => calls[1].reject(new Error('rate limited')));
+    await reads('20');
+    assert.match(await page.locator('remote-compose-card .status').textContent(), /rate limited/);
+  } finally {
+    await browser.close();
+  }
+});
