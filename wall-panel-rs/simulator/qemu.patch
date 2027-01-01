@@ -471,10 +471,10 @@ index 0000000..3dac5b7
 +DEFINE_TYPES(ch422g_types)
 diff --git a/hw/display/esp32s3_lcd.c b/hw/display/esp32s3_lcd.c
 new file mode 100644
-index 0000000..110dc1e
+index 0000000..c15fba9
 --- /dev/null
 +++ b/hw/display/esp32s3_lcd.c
-@@ -0,0 +1,422 @@
+@@ -0,0 +1,479 @@
 +/*
 + * The LCD half of the ESP32-S3's LCD_CAM, with a panel on its RGB interface
 + *
@@ -569,10 +569,18 @@ index 0000000..110dc1e
 +    return a ? pixels * 1000 * (n * a + b) / (source * a) : pixels * 1000 * n / source;
 +}
 +
++/* How much later than the registers say the rows leave, in nanoseconds. */
++static int64_t lcd_late_ns(void)
++{
++    return (int64_t)(int32_t)xt_timing.picture_late_us * 1000;
++}
++
 +static void lcd_stop(ESP32S3LcdState *s)
 +{
 +    if (s->running) {
 +        timer_del(&s->line_timer);
++        timer_del(&s->vsync_timer);
++        timer_del(&s->row_end_timer);
 +        esp_gdma_stream_close(&s->stream);
 +        xt_stream_configure(0, 0, 0);
 +        s->running = false;
@@ -582,7 +590,7 @@ index 0000000..110dc1e
 +static void lcd_schedule(ESP32S3LcdState *s)
 +{
 +    s->line_start += lcd_line_ns(s);
-+    timer_mod(&s->line_timer, s->line_start);
++    timer_mod(&s->line_timer, s->line_start + lcd_late_ns());
 +}
 +
 +static void lcd_send_line(ESP32S3LcdState *s, uint32_t row)
@@ -669,6 +677,33 @@ index 0000000..110dc1e
 +    }
 +}
 +
++static void lcd_row_end(void *opaque)
++{
++    ESP32S3LcdState *s = opaque;
++
++    esp_gdma_stream_tell_eof(&s->stream);
++}
++
++/* How long after the start of a line its last pixel leaves, in nanoseconds. */
++static int64_t lcd_row_end_ns(ESP32S3LcdState *s)
++{
++    uint32_t total = FIELD_OF(s, LCD_CTRL1, HT_WIDTH) + 1;
++    uint32_t end = FIELD_OF(s, LCD_CTRL, HB_FRONT) + 1 + s->width;
++
++    return lcd_line_ns(s) * MIN(end, total) / total;
++}
++
++static void lcd_vsync(void *opaque)
++{
++    ESP32S3LcdState *s = opaque;
++
++    /* The picture before is still on its way, and may be the last one. */
++    if (s->line > 0 && lcd_late_ns() > 0 && !FIELD_OF(s, LCD_MISC, NEXT_FRAME_EN)) {
++        return;
++    }
++    lcd_raise(s, INT_LCD_VSYNC);
++}
++
 +/* The start of a line, blank ones included. */
 +static void lcd_line(void *opaque)
 +{
@@ -687,10 +722,22 @@ index 0000000..110dc1e
 +        }
 +    }
 +    if (s->line == 0) {
-+        lcd_raise(s, INT_LCD_VSYNC);
++        if (!lcd_late_ns()) {
++            lcd_raise(s, INT_LCD_VSYNC);
++        } else if (lcd_late_ns() < 0) {
++            /* This picture's, which is still to come. */
++            timer_mod(&s->vsync_timer, s->line_start);
++        } else {
++            /* The next one's: this picture's was before its rows. */
++            timer_mod(&s->vsync_timer,
++                      s->line_start + lcd_line_ns(s) * (FIELD_OF(s, LCD_CTRL, VT_HEIGHT) + 1));
++        }
 +    }
 +    if (s->line >= first && s->line - first < s->height) {
 +        lcd_send_line(s, s->line - first);
++        if (s->stream.kept_eof) {
++            timer_mod(&s->row_end_timer, s->line_start + lcd_late_ns() + lcd_row_end_ns(s) - 1);
++        }
 +    }
 +    s->line++;
 +    lcd_schedule(s);
@@ -728,10 +775,18 @@ index 0000000..110dc1e
 +        xt_stream_configure((uint64_t)width * height * 2 * NANOSECONDS_PER_SECOND / frame_ns,
 +                            64, 512);
 +    }
++    s->stream.keeps_eof = true;
 +    s->running = true;
 +    s->line = 0;
 +    s->line_start = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-+    timer_mod(&s->line_timer, s->line_start);
++    timer_mod(&s->line_timer, s->line_start + lcd_late_ns());
++    if (lcd_late_ns() > 0) {
++        timer_mod(&s->vsync_timer, s->line_start);
++    }
++    if (-lcd_late_ns() > lcd_line_ns(s) * (FIELD_OF(s, LCD_CTRL1, VB_FRONT) + 1) ||
++        lcd_late_ns() >= lcd_line_ns(s) * (FIELD_OF(s, LCD_CTRL, VT_HEIGHT) + 1)) {
++        warn_report_once("esp32s3.lcd: picture_late_us is more than the screen has room for");
++    }
 +}
 +
 +static uint64_t esp32s3_lcd_read(void *opaque, hwaddr addr, unsigned size)
@@ -879,6 +934,8 @@ index 0000000..110dc1e
 +    sysbus_init_irq(SYS_BUS_DEVICE(s), &s->irq);
 +    qdev_init_gpio_in_named(DEVICE(s), lcd_backlight, "backlight", 1);
 +    timer_init_ns(&s->line_timer, QEMU_CLOCK_VIRTUAL, lcd_line, s);
++    timer_init_ns(&s->vsync_timer, QEMU_CLOCK_VIRTUAL, lcd_vsync, s);
++    timer_init_ns(&s->row_end_timer, QEMU_CLOCK_VIRTUAL, lcd_row_end, s);
 +}
 +
 +static void esp32s3_lcd_class_init(ObjectClass *klass, void *data)
@@ -1059,7 +1116,7 @@ index 36a9ace..431e27f 100644
 +system_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('ch422g.c'))
 +specific_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('esp32s3_lcd.c', 'glass_watch.c'))
 diff --git a/hw/dma/esp_gdma.c b/hw/dma/esp_gdma.c
-index 29d16ab..a88b2cf 100644
+index 29d16ab..76c9814 100644
 --- a/hw/dma/esp_gdma.c
 +++ b/hw/dma/esp_gdma.c
 @@ -17,6 +17,8 @@
@@ -1071,7 +1128,48 @@ index 29d16ab..a88b2cf 100644
  
  #define GDMA_WARNING 0
  #define GDMA_DEBUG   0
-@@ -984,13 +986,37 @@ void esp_gdma_stream_close(ESPGdmaStream *st)
+@@ -613,6 +615,24 @@ bool esp_gdma_stream_open(ESPGdmaStream *st, ESPGdmaState *s, uint32_t chan,
+     return true;
+ }
+ 
++static void esp_gdma_stream_out_eof(ESPGdmaStream *st, uint32_t desc_addr)
++{
++    DmaConfigState *state = &st->gdma->ch_conf[ESP_GDMA_OUT_IDX][st->chan];
++
++    state->suc_eof_desc_addr = desc_addr;
++    esp_gdma_set_status(&state->int_state,
++                        R_GDMA_INTERRUPT_OUT_EOF_MASK |
++                        R_GDMA_INTERRUPT_OUT_TOTAL_EOF_MASK);
++}
++
++void esp_gdma_stream_tell_eof(ESPGdmaStream *st)
++{
++    if (st->kept_eof) {
++        esp_gdma_stream_out_eof(st, st->kept_eof);
++        st->kept_eof = 0;
++    }
++}
++
+ static bool esp_gdma_stream_advance_out(ESPGdmaStream *st,
+                                         GdmaLinkedList *desc,
+                                         bool more_needed)
+@@ -625,10 +645,11 @@ static bool esp_gdma_stream_advance_out(ESPGdmaStream *st,
+     }
+ 
+     if (desc->config.suc_eof) {
+-        state->suc_eof_desc_addr = st->desc_addr;
+-        esp_gdma_set_status(&state->int_state,
+-                            R_GDMA_INTERRUPT_OUT_EOF_MASK |
+-                            R_GDMA_INTERRUPT_OUT_TOTAL_EOF_MASK);
++        if (st->keeps_eof) {
++            st->kept_eof = st->desc_addr;
++        } else {
++            esp_gdma_stream_out_eof(st, st->desc_addr);
++        }
+     }
+ 
+     if (desc->next_addr == 0) {
+@@ -984,13 +1005,37 @@ void esp_gdma_stream_close(ESPGdmaStream *st)
  }
  
  
@@ -1110,7 +1208,7 @@ index 29d16ab..a88b2cf 100644
  {
      DmaConfigState* state_in  = &s->ch_conf[ESP_GDMA_IN_IDX][chan];
      DmaConfigState* state_out = &s->ch_conf[ESP_GDMA_OUT_IDX][chan];
-@@ -1006,6 +1032,12 @@ static void esp_gdma_check_and_start_mem_transfer(ESPGdmaState *s, uint32_t chan
+@@ -1006,6 +1051,12 @@ static void esp_gdma_check_and_start_mem_transfer(ESPGdmaState *s, uint32_t chan
          && (in_start  || in_restart)
          && (out_start || out_restart))
      {
@@ -1123,7 +1221,7 @@ index 29d16ab..a88b2cf 100644
          /* Clear the (RE)START fields, i.e., only keep the link address */
          state_out->link &= R_GDMA_OUT_LINK_ADDR_MASK;
          state_in->link  &= R_GDMA_IN_LINK_ADDR_MASK;
-@@ -1017,6 +1049,12 @@ static void esp_gdma_check_and_start_mem_transfer(ESPGdmaState *s, uint32_t chan
+@@ -1017,6 +1068,12 @@ static void esp_gdma_check_and_start_mem_transfer(ESPGdmaState *s, uint32_t chan
                                R_GDMA_INTERRUPT_OUT_DONE_MASK |
                                R_GDMA_INTERRUPT_OUT_EOF_MASK  );
  
@@ -1136,7 +1234,7 @@ index 29d16ab..a88b2cf 100644
          /* Get highest 12 bits of the DRAM address */
          const uint32_t high = (ESP_GDMA_GET_CLASS(s)->ram_addr >> 20) << 20;
  
-@@ -1101,6 +1139,9 @@ static void esp_gdma_check_and_start_mem_transfer(ESPGdmaState *s, uint32_t chan
+@@ -1101,6 +1158,9 @@ static void esp_gdma_check_and_start_mem_transfer(ESPGdmaState *s, uint32_t chan
  
              /* Perform the actual copy, for the same reasons as stated above, use the error boolean */
              valid = esp_gdma_read_guest(s, out_list.buf_addr + consumed, tmp_buffer, min);
@@ -1146,7 +1244,7 @@ index 29d16ab..a88b2cf 100644
              if (!valid) {
                  esp_gdma_set_status(&state_out->int_state, R_GDMA_INTERRUPT_OUT_DSCR_ERR_MASK);
                  error = true;
-@@ -1211,7 +1252,7 @@ static void esp_gdma_check_and_start_mem_transfer(ESPGdmaState *s, uint32_t chan
+@@ -1211,7 +1271,7 @@ static void esp_gdma_check_and_start_mem_transfer(ESPGdmaState *s, uint32_t chan
              /* Set the transfer as completed for both the IN and OUT link */
              esp_gdma_set_status(&state_in->int_state,
                                  R_GDMA_INTERRUPT_IN_DONE_MASK  |
@@ -1155,7 +1253,7 @@ index 29d16ab..a88b2cf 100644
              esp_gdma_set_status(&state_out->int_state,
                                  R_GDMA_INTERRUPT_OUT_DONE_MASK |
                                  R_GDMA_INTERRUPT_OUT_EOF_MASK  |
-@@ -1261,7 +1302,7 @@ static void esp_gdma_write_chan_conf(ESPGdmaState *state, uint32_t dir, uint32_t
+@@ -1261,7 +1321,7 @@ static void esp_gdma_write_chan_conf(ESPGdmaState *state, uint32_t dir, uint32_t
              if (dir == ESP_GDMA_IN_IDX &&
                  FIELD_EX32(value,  GDMA_IN_CONF0, MEM_TRANS_EN))
              {
@@ -1164,7 +1262,7 @@ index 29d16ab..a88b2cf 100644
              }
              break;
  
-@@ -1274,7 +1315,7 @@ static void esp_gdma_write_chan_conf(ESPGdmaState *state, uint32_t dir, uint32_t
+@@ -1274,7 +1334,7 @@ static void esp_gdma_write_chan_conf(ESPGdmaState *state, uint32_t dir, uint32_t
              /* Check if any of the previous two bits has just been enabled */
              if ((value & start_mask) || (value & restart_mask))
              {
@@ -2430,10 +2528,10 @@ index c3ca0ba..c69ecbf 100644
  
 diff --git a/include/hw/display/esp32s3_lcd.h b/include/hw/display/esp32s3_lcd.h
 new file mode 100644
-index 0000000..4403a5a
+index 0000000..24893d0
 --- /dev/null
 +++ b/include/hw/display/esp32s3_lcd.h
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,57 @@
 +/*
 + * The LCD half of the ESP32-S3's LCD_CAM, with a panel on its RGB interface
 + *
@@ -2462,6 +2560,10 @@ index 0000000..4403a5a
 +    QemuConsole *con;
 +    ESPGdmaState *gdma;
 +    QEMUTimer line_timer;
++    /* The VSYNC interrupt, if the rows don't leave when the registers say. */
++    QEMUTimer vsync_timer;
++    /* When a row's last pixel has left, which is when its buffer has ended. */
++    QEMUTimer row_end_timer;
 +
 +    uint32_t regs[ESP32S3_LCD_REGS];
 +    uint32_t int_raw;
@@ -2474,6 +2576,7 @@ index 0000000..4403a5a
 +
 +    ESPGdmaStream stream;
 +    bool running;
++    /* When the line starts by the registers. It leaves picture_late_us after that. */
 +    int64_t line_start;
 +    uint32_t line;
 +    /* How often the DMA had nothing to send. */
@@ -2520,6 +2623,33 @@ index 0000000..db09186
 +void glass_watch_free(GlassWatch *watch);
 +
 +#endif
+diff --git a/include/hw/dma/esp_gdma.h b/include/hw/dma/esp_gdma.h
+index 3719fd9..5a06884 100644
+--- a/include/hw/dma/esp_gdma.h
++++ b/include/hw/dma/esp_gdma.h
+@@ -193,6 +193,13 @@ typedef struct ESPGdmaStream {
+     bool error;
+     bool check_owner;
+     bool auto_wrback;
++    /*
++     * For a peripheral that reads at once what it sends over a while: the end of a buffer is kept until
++     * esp_gdma_stream_tell_eof(). Set it after opening.
++     */
++    bool keeps_eof;
++    /* The descriptor that ended, or 0. */
++    uint32_t kept_eof;
+ } ESPGdmaStream;
+ 
+ bool esp_gdma_stream_open(ESPGdmaStream *st, ESPGdmaState *s, uint32_t chan,
+@@ -201,6 +208,8 @@ bool esp_gdma_stream_read(ESPGdmaStream *st, uint8_t *buffer, uint32_t size);
+ bool esp_gdma_stream_write(ESPGdmaStream *st, const uint8_t *buffer,
+                            uint32_t size);
+ void esp_gdma_stream_close(ESPGdmaStream *st);
++/* Raises the interrupt for the buffer that ended since the last time, if one did. */
++void esp_gdma_stream_tell_eof(ESPGdmaStream *st);
+ 
+ /*
+  * Zero-copy host mapping of a GDMA descriptor chain slice into an iovec array
 diff --git a/include/hw/i2c/esp32s3_i2c.h b/include/hw/i2c/esp32s3_i2c.h
 new file mode 100644
 index 0000000..1dd0bff
@@ -2802,10 +2932,10 @@ index dd9359f..fe7fc7c 100644
  #endif
 diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
 new file mode 100644
-index 0000000..944a0f5
+index 0000000..93dff56
 --- /dev/null
 +++ b/target/xtensa/timing.c
-@@ -0,0 +1,711 @@
+@@ -0,0 +1,712 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -2877,6 +3007,7 @@ index 0000000..944a0f5
 +        PARAM(code_policy), PARAM(data_policy), PARAM(code_cache_kb), PARAM(code_cache_ways),
 +        PARAM(data_cache_kb), PARAM(data_cache_ways), PARAM(copies_before_loss), PARAM(copies_lost),
 +        PARAM(copies_unmarked), PARAM(copy_us), PARAM(erase_us), PARAM(program_us),
++        PARAM(picture_late_us),
 +    };
 +#undef PARAM
 +    const char *given = g_getenv("ESP32_TIMING");
@@ -3519,10 +3650,10 @@ index 0000000..944a0f5
 +}
 diff --git a/target/xtensa/timing.h b/target/xtensa/timing.h
 new file mode 100644
-index 0000000..7be1500
+index 0000000..8915bfc
 --- /dev/null
 +++ b/target/xtensa/timing.h
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,144 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -3583,6 +3714,11 @@ index 0000000..7be1500
 +    uint32_t copies_lost;
 +    /* With 1, those do end, but IN_SUC_EOF doesn't say so. */
 +    uint32_t copies_unmarked;
++    /*
++     * How much later the rows of a picture leave than the LCD's registers say, counted from its start
++     * and from its VSYNC interrupt alike. Sooner if it is negative, as an int32_t.
++     */
++    uint32_t picture_late_us;
 +} XtTimingParams;
 +
 +typedef enum {

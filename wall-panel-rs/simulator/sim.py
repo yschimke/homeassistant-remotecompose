@@ -69,7 +69,9 @@ class Device:
 
     def set(self, pair):
         name, is_there, value = pair.partition("=")
-        if not is_there or not value.isdigit():
+        # Only this can be less than nothing: a picture that starts sooner than on paper.
+        number = value.removeprefix("-") if name == "picture_late_us" else value
+        if not is_there or not number.isdigit():
             fail(f"--set {pair}: write it as name=number")
         self.timing[name] = int(value)
 
