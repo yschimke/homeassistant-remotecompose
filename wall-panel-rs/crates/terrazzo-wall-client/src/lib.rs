@@ -826,6 +826,7 @@ impl WallClient {
         if self.is_saved {
             // The other views aren't here.
             if self.step_screen(forward) {
+                self.turns = self.turns.wrapping_add(1);
                 self.shown.clear();
                 self.show();
             }
@@ -843,6 +844,7 @@ impl WallClient {
             return self.say(title.unwrap_or_default());
         }
         if self.step_screen(forward) {
+            self.turns = self.turns.wrapping_add(1);
             self.shown.clear();
             self.show();
         }
@@ -1256,9 +1258,6 @@ impl WallClient {
     fn step_screen(&mut self, forward: bool) -> bool {
         let next = self.next_screen(forward);
         self.current = next.unwrap_or(self.current);
-        if next.is_some() {
-            self.turns = self.turns.wrapping_add(1);
-        }
         next.is_some()
     }
 
