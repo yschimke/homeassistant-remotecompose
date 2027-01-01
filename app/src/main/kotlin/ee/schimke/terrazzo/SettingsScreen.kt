@@ -80,6 +80,7 @@ import ee.schimke.ha.design.DesignTags
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.terrazzo.assistant.AssistantAccess
+import ee.schimke.terrazzo.assistant.PhoneTools
 import ee.schimke.terrazzo.auth.designTokenLogin
 import ee.schimke.terrazzo.auth.rememberDesignSignIn
 import ee.schimke.terrazzo.capture.SessionCaptureSetting
@@ -317,8 +318,8 @@ internal fun SettingsScreen(
         )
       }
 
-      if (remember(context) { AssistantAccess.isSupported(context) }) {
-        SettingsGroup("Assistants") {
+      SettingsGroup("Assistants") {
+        if (remember(context) { AssistantAccess.isSupported(context) }) {
           var assistantAccess by
             remember(context) { mutableStateOf(AssistantAccess.isEnabled(context)) }
           AssistantAccessSetting(
@@ -330,6 +331,14 @@ internal fun SettingsScreen(
             },
           )
         }
+        var phoneTools by remember(context) { mutableStateOf(PhoneTools.isEnabled(context)) }
+        PhoneToolsSetting(
+          checked = phoneTools,
+          onCheckedChange = { enabled ->
+            PhoneTools.setEnabled(context, enabled)
+            phoneTools = enabled
+          },
+        )
       }
 
       SettingsGroup("Dashboard") {
@@ -675,6 +684,23 @@ internal fun AssistantAccessSetting(checked: Boolean, onCheckedChange: (Boolean)
       "An assistant Android allows (such as Gemini) can find your entities, read them and " +
         "turn lights, switches, scenes and scripts on or off, signed in as you. Locks and " +
         "alarm panels stay read-only.",
+    checked = checked,
+    onCheckedChange = onCheckedChange,
+  )
+}
+
+/**
+ * Settings → Assistants: offers this phone to the assistants the person uses in Home Assistant
+ * (`assistant/PhoneTools.kt`), as far as Android lets this app reach it.
+ */
+@Composable
+internal fun PhoneToolsSetting(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+  SettingSwitch(
+    title = "Offer this phone to Home Assistant's assistants",
+    summary =
+      "While Terrazzo is open, an assistant you use in Home Assistant can see which other " +
+        "apps' functions and shared data Android lets Terrazzo reach on this phone, and run " +
+        "the functions that only read. Most phones allow little of this yet.",
     checked = checked,
     onCheckedChange = onCheckedChange,
   )

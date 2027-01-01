@@ -5,6 +5,9 @@ are off by default, both act only as one already-signed-in user on one instance,
 the same small set of tools with the same rule: locks and alarm panels can be read but never
 switched.
 
+The other direction, the phone's own App Functions and App Search offered to Home Assistant's
+agents, is [phone-tools.md](phone-tools.md).
+
 | | Android AppFunctions | MCP server |
 | --- | --- | --- |
 | Lives in | `app/.../assistant/` | `custom_components/terrazzo/mcp.py`, `mcp_view.py` |

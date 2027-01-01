@@ -540,6 +540,26 @@ key: OpenAI, Google Gemini, Anthropic, Ollama or any other LLM integration.
 `home-assistant/test/installed-llm-api.test.mjs` plays them through the MCP Server in a real Home
 Assistant.
 
+## Your phone, for a conversation agent (LLM API)
+
+Terrazzo registers a second LLM API, **Terrazzo phone**, that offers a conversation agent what the
+Android phone in your hand lets an assistant reach: other apps' App Functions and what apps shared
+through App Search. It is **off** on the phone by default, and on a stock phone today Android keeps
+both closed to Terrazzo, which the agent is told in words. It is there for the day Android opens
+them.
+
+- **Turn it on:** in the Terrazzo Android app, **Settings**, **Assistants**, **Offer this phone to
+  Home Assistant's assistants**. Then choose **Terrazzo phone** in your conversation agent's
+  options, as for **Terrazzo dashboards** above.
+- **Its tools:** `phone_abilities` (what this phone allows and why not), `find_phone_functions`,
+  `call_phone_function` and `search_phone`.
+- **Whose phone:** only phones signed in as the conversation's user, and only while the Terrazzo
+  app is open and connected.
+- **Reads only.** The app runs functions that look things up and refuses the rest, until it can
+  ask you first.
+
+How it works and its limits: [phone-tools.md](architecture/phone-tools.md).
+
 ## MCP server for AI assistants
 
 Terrazzo can also answer the [Model Context Protocol](https://modelcontextprotocol.io), so an AI

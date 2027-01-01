@@ -652,6 +652,31 @@ class HaClient(
       put("support_confirm", true)
     }
 
+  /**
+   * This phone's presence with the Terrazzo integration (`terrazzo/phone/subscribe`): [report] says
+   * what Android lets the app reach, and each event while collected is a call for it to answer with
+   * [answerPhoneCall] ([PhoneCall.parse]). The integration forgets the phone when the collection
+   * ends. Fails with [HaCommandException] without the integration (`unknown_command`).
+   */
+  fun phoneCalls(deviceId: String, name: String, report: JsonObject): Flow<JsonObject> =
+    subscription("terrazzo/phone/subscribe", lossless = true) {
+      put("device_id", deviceId)
+      put("name", name)
+      put("report", report)
+    }
+
+  /** Answers the call [callId] that [phoneCalls] delivered to [deviceId]. */
+  suspend fun answerPhoneCall(deviceId: String, callId: String, answer: PhoneAnswer) {
+    runCommand("terrazzo/phone/result") {
+      put("device_id", deviceId)
+      put("call_id", callId)
+      when (answer) {
+        is PhoneAnswer.Result -> put("result", answer.value)
+        is PhoneAnswer.Refused -> put("error", answer.reason)
+      }
+    }
+  }
+
   /** Cameras' WebRTC streams, set up over this connection. */
   val cameraWebRtc: CameraWebRtc =
     object : CameraWebRtc {
