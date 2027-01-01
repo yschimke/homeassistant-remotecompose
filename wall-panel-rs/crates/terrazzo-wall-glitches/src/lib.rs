@@ -145,7 +145,7 @@ pub struct Picture<'a> {
     pub page: &'a str,
     /// Another number for each page that somebody turned to. Within one, things should stay where they
     /// are, also if the page gets another name.
-    pub place: u32,
+    pub turn: u32,
     /// The screen's rows, one after the other.
     pub pixels: &'a [u16],
 }
@@ -172,7 +172,7 @@ pub struct Watch {
     lines: Vec<Line>,
     cells: Vec<Cell>,
     page: String,
-    place: Option<u32>,
+    turn: Option<u32>,
     page_at: u64,
     /// Something of this page came late, or can't any more.
     is_settled: bool,
@@ -200,7 +200,7 @@ impl Watch {
             lines: Vec::new(),
             cells: Vec::new(),
             page: String::new(),
-            place: None,
+            turn: None,
             page_at: 0,
             is_settled: true,
             changed_at: 0,
@@ -261,12 +261,12 @@ impl Watch {
         let Picture {
             at_ms,
             page,
-            place,
+            turn,
             pixels,
         } = picture;
         let lines = lines(pixels, self.width);
         let is_first = self.lines.len() != lines.len();
-        let is_turned = is_first || self.place != Some(place);
+        let is_turned = is_first || self.turn != Some(turn);
         if self.page != page {
             self.page = page.into();
         }
@@ -301,7 +301,7 @@ impl Watch {
         let before = core::mem::replace(&mut self.lines, lines);
         if is_turned {
             self.end_streak();
-            self.place = Some(place);
+            self.turn = Some(turn);
             self.page_at = at_ms;
             // At the start, everything is late.
             self.is_settled = is_first;

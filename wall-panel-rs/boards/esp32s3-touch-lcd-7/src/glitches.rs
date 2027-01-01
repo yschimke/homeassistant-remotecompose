@@ -69,7 +69,7 @@ mod on {
             let picture = Picture {
                 at_ms: begun.as_millis(),
                 page: client.screen().unwrap_or("nothing"),
-                place: client.place_number(),
+                turn: client.turn_number(),
                 pixels: board.shown().pixels(),
             };
             memory::home(|| self.watch.frame(picture));

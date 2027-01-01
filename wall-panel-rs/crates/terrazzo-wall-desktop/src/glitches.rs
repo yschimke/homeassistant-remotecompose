@@ -46,7 +46,7 @@ impl Glitches {
             self.watch.frame(Picture {
                 at_ms: now,
                 page: client.screen().unwrap_or("nothing"),
-                place: client.place_number(),
+                turn: client.turn_number(),
                 pixels: &screen.raw(),
             });
             if self.shown.len() == KEPT {

@@ -64,7 +64,7 @@ fn home(temperature: u32, bins: usize) -> Screen {
 
 struct Panel {
     watch: Watch,
-    place: u32,
+    turn: u32,
     found: Vec<Glitch>,
 }
 
@@ -73,7 +73,7 @@ impl Panel {
     fn on(screen: &Screen) -> Self {
         let mut panel = Self {
             watch: Watch::new(WIDTH),
-            place: 1,
+            turn: 1,
             found: Vec::new(),
         };
         panel.show(1000, screen);
@@ -84,7 +84,7 @@ impl Panel {
         self.watch.frame(Picture {
             at_ms,
             page: "home",
-            place: self.place,
+            turn: self.turn,
             pixels: &screen.0,
         });
         self.found.extend(self.watch.take(at_ms));
@@ -144,7 +144,7 @@ fn a_row_that_moves_while_the_page_gets_another_name_has_moved() {
     panel.watch.frame(Picture {
         at_ms: 60_000,
         page: "home again",
-        place: 1,
+        turn: 1,
         pixels: &home(1, 104).0,
     });
     let back_after = None;
@@ -183,7 +183,7 @@ fn a_light_that_goes_on_as_another_goes_off_is_fine() {
 fn another_page_is_fine_whatever_is_on_it() {
     let mut panel = Panel::on(&home(1, 104));
     panel.tap(60_000);
-    panel.place += 1;
+    panel.turn += 1;
     panel.show(60_100, &home(1, 244));
     panel.show(70_000, &home(2, 244));
     assert_eq!(panel.whats(), []);
@@ -280,7 +280,7 @@ fn what_keeps_moving_is_an_animation() {
 #[test]
 fn a_photo_that_comes_after_its_page_is_late() {
     let mut panel = Panel::on(&home(1, 104));
-    panel.place += 1;
+    panel.turn += 1;
     let page = Screen::new().card(TOP, 1);
     panel.show(60_000, &page);
     // As the clock changes, which is no photo.

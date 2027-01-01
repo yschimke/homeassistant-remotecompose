@@ -359,6 +359,8 @@ pub struct WallClient {
     /// Designs that failed this round. They're asked for again after the back-off.
     failed: Vec<String>,
     place: u32,
+    /// The same, and another for each screen turned to within it.
+    turns: u32,
     failures: u32,
     wait_ms: u32,
     /// `wait: 0`: the next poll waits for the timer.
@@ -406,6 +408,7 @@ impl WallClient {
             designs: BTreeMap::new(),
             failed: Vec::new(),
             place: 0,
+            turns: 0,
             failures: 0,
             wait_ms: 0,
             paused: false,
@@ -748,6 +751,12 @@ impl WallClient {
     /// the answer to what was asked before that is dropped, so a poll for it should give way.
     pub fn place_number(&self) -> u32 {
         self.place
+    }
+
+    /// Another number each time somebody turns to another screen, of this place or another. Not when the
+    /// one that is on changes, or goes and leaves the next in its place.
+    pub fn turn_number(&self) -> u32 {
+        self.turns
     }
 
     /// The card style in use.
@@ -1247,6 +1256,9 @@ impl WallClient {
     fn step_screen(&mut self, forward: bool) -> bool {
         let next = self.next_screen(forward);
         self.current = next.unwrap_or(self.current);
+        if next.is_some() {
+            self.turns = self.turns.wrapping_add(1);
+        }
         next.is_some()
     }
 
@@ -1292,6 +1304,7 @@ impl WallClient {
 
     fn leave_place(&mut self) {
         self.place = self.place.wrapping_add(1);
+        self.turns = self.turns.wrapping_add(1);
         self.is_saved = false;
         self.pictures.clear();
         self.cursor.clear();
