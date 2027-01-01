@@ -37,7 +37,9 @@ use rc_player::{
     Fonts, HostTarget, LiveDocument, LoadOptions, NextFrame, PanelColor, ReadPixels, Time,
     TouchEvent, TouchPhase,
 };
-use terrazzo_wall_client::{Config, Event, Method, Request, Saver, Step, Value, WallClient};
+use terrazzo_wall_client::{
+    Config, Event, Method, Request, Saver, Step, Value, WallClient, known_style,
+};
 
 use ahead::Ahead;
 pub use ahead::Prepared;
@@ -161,7 +163,7 @@ pub struct WallPanel<C> {
     has_pictures: bool,
     now_ms: fn() -> u64,
     /// The dashboard, view and card style the last request was for, and whether the bar was to stay.
-    asked: (String, usize, String, bool),
+    asked: (u32, String, usize, String, bool),
     /// What paging back and paging on would show.
     ahead: [Option<Ahead<C>>; 2],
     /// Counts what may have changed them, and says which of it each has taken in.
@@ -191,7 +193,7 @@ impl<C: PanelColor> WallPanel<C> {
             size: Size::new(config.width, config.height),
             scale: config.scale(),
             font_scale: config.font_scale(),
-            asked: (String::new(), 0, config.style.clone(), config.keeps_bar),
+            asked: (0, String::new(), 0, config.style.clone(), config.keeps_bar),
             client: WallClient::new(config),
             playing: None,
             swipe: Swipe::No,
@@ -260,18 +262,26 @@ impl<C: PanelColor> WallPanel<C> {
     }
 
     /// Whether something waits that a poll the host is holding should give way to: a tap, another
-    /// dashboard or card style to fetch, designs of another height for the bar, or a picture that isn't
+    /// place or card style to fetch, designs of another height for the bar, or a picture that isn't
     /// there yet. What the poll would have answered comes with the next one.
     pub fn is_waiting(&self) -> bool {
         self.is_post_waiting
             || self.asked != self.place()
-            || self.is_polling && self.client.is_picture_missing()
+            || self.is_polling
+                && (self.client.is_picture_missing() || self.client.is_report_waiting())
     }
 
-    fn place(&self) -> (String, usize, String, bool) {
+    fn place(&self) -> (u32, String, usize, String, bool) {
         let (dashboard, _, view) = self.client.place();
         let style = self.client.style().into();
-        (dashboard.into(), view, style, self.client.keeps_bar())
+        let number = self.client.place_number();
+        (
+            number,
+            dashboard.into(),
+            view,
+            style,
+            self.client.keeps_bar(),
+        )
     }
 
     /// Goes to the next screen or the one before.
@@ -334,6 +344,19 @@ impl<C: PanelColor> WallPanel<C> {
         self.take_events();
     }
 
+    /// Takes the card style and the bar as Home Assistant has set them, for the host to keep too.
+    fn configure(&mut self) {
+        self.picked = known_style(self.client.style().as_bytes()).or(self.picked);
+        let keeps_bar = self.client.keeps_bar();
+        self.picked_bar = Some(keeps_bar);
+        self.overlay.keep_bar(keeps_bar);
+        // The list may have another as the one in use, and these are as high as they were to be.
+        self.close_picker();
+        self.ahead = [None, None];
+        self.prepared = [None; 2];
+        self.is_stale = true;
+    }
+
     /// The screen's size in dp.
     fn size_dp(&self) -> [f32; 2] {
         [self.size.width, self.size.height].map(|side| side as f32 / self.scale)
@@ -368,6 +391,7 @@ impl<C: PanelColor> WallPanel<C> {
 
     /// Takes what the finger did, in pixels.
     pub fn touch(&mut self, touch: TouchEvent) {
+        self.client.touched();
         let touch = TouchEvent {
             x: touch.x / self.scale,
             y: touch.y / self.scale,
@@ -693,6 +717,7 @@ impl<C: PanelColor> WallPanel<C> {
                 Event::Set { name, value } => values.push((name, value)),
                 Event::Show { design, .. } => self.show(&design, core::mem::take(&mut values)),
                 Event::Picture => self.has_pictures = true,
+                Event::Configured => self.configure(),
                 Event::Status(status) => self.set_line(|panel| panel.trouble = status),
             }
         }

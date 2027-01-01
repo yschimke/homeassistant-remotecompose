@@ -161,11 +161,62 @@
           "description": "Full path of the file. It must be in a folder Home Assistant may write to, such as /media. A picture already there is replaced."
         }
       }
+    },
+    "show_on_wall_panel": {
+      "name": "Show on a wall panel",
+      "description": "Shows a dashboard, or one entity's details, on wall panels: a camera when the doorbell rings, for example.",
+      "fields": {
+        "device_id": {
+          "name": "Wall panels",
+          "description": "The panels to show it on. Each has to be connected."
+        },
+        "dashboard": {
+          "name": "Dashboard",
+          "description": "The dashboard's address, which is the part after the first slash when it's open in a browser, such as wall-panel. Overview is lovelace. The panel's own user has to be allowed to see it."
+        },
+        "view": {
+          "name": "View",
+          "description": "The view of that dashboard, by its address or its number from 0. Leave empty for the first one."
+        },
+        "entity_id": {
+          "name": "Entity",
+          "description": "Instead of a dashboard: shows this entity's details and history."
+        },
+        "duration": {
+          "name": "For how long",
+          "description": "The panel goes back to what it showed once nobody has touched it for this long. Leave empty to stay there."
+        }
+      }
     }
   },
   "exceptions": {
     "picture_path_not_allowed": {
       "message": "Can't write {filename}: Home Assistant isn't allowed to use that folder. Use one under /media, or add the folder to allowlist_external_dirs."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connected": {
+        "name": "Connected"
+      }
+    },
+    "select": {
+      "dashboard": {
+        "name": "Dashboard"
+      },
+      "style": {
+        "name": "Card style"
+      }
+    },
+    "sensor": {
+      "view": {
+        "name": "View"
+      }
+    },
+    "switch": {
+      "keeps_bar": {
+        "name": "Keep the navigation bar"
+      }
     }
   }
 }

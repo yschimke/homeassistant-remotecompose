@@ -2,6 +2,29 @@
   "services": {
     "save_camera_picture": {
       "service": "mdi:camera"
+    },
+    "show_on_wall_panel": {
+      "service": "mdi:tablet-dashboard"
+    }
+  },
+  "entity": {
+    "select": {
+      "dashboard": {
+        "default": "mdi:view-dashboard"
+      },
+      "style": {
+        "default": "mdi:palette"
+      }
+    },
+    "sensor": {
+      "view": {
+        "default": "mdi:tablet-dashboard"
+      }
+    },
+    "switch": {
+      "keeps_bar": {
+        "default": "mdi:dock-bottom"
+      }
     }
   }
 }

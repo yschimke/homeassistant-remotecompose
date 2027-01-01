@@ -37,7 +37,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.template import Template
 from homeassistant.util import dt as dt_util
 
-from . import design_server, edits, wall_api
+from . import design_server, edits, wall_api, wall_panels
 from .const import CONF_DASHBOARD, CONF_HOSTED_DESIGNS, DOMAIN
 from .design_account_route import Rejected, Unreachable
 from .design_route import ADDON_PORT
@@ -1203,7 +1203,9 @@ class WallCardView(HomeAssistantView):
 
 class WallValuesView(HomeAssistantView):
     """`GET /values/{url_path}?cards=&since=&wait=`: a long poll. Answers at once with what changed
-    after cursor `since` (everything, without one), or waits up to `wait` seconds for a change."""
+    after cursor `since` (everything, without one), or waits up to `wait` seconds for a change. A panel
+    that says which it is (`panel=`, `panel_since=`) also hears here what it is to do
+    (wall_panels.py)."""
 
     url = wall_api.API + "/values/{url_path}"
     name = "api:terrazzo:wall:values"
@@ -1212,6 +1214,10 @@ class WallValuesView(HomeAssistantView):
         self.hass = hass
 
     async def get(self, request, url_path):
+        with wall_panels.polling(self.hass, request) as panel:
+            return await self._get(request, url_path, panel)
+
+    async def _get(self, request, url_path, panel):
         try:
             key, config = await _dashboard(self.hass, request["hass_user"], url_path, request.query)
             server = await _design_server(self.hass, request)
@@ -1221,6 +1227,7 @@ class WallValuesView(HomeAssistantView):
             hub = _wall(self.hass).hub(request["hass_user"], key, _look(request), config, variant)
         except wall_api.WallError as failure:
             return _error(failure)
+        panel.wakes(hub.wake)
         # `screens=<view>`: that view's screens (a player with a screen size), whose list can change
         # as screens without a design are split; else the cards asked for.
         screens_of = request.query.get("screens")
@@ -1251,7 +1258,7 @@ class WallValuesView(HomeAssistantView):
         card_ids = wanted_ids()
         changes = hub.store.changes(card_ids, since)
         deadline = time.monotonic() + wait
-        while not changes and not repacked() and not reset and (left := deadline - time.monotonic()) > 0:
+        while not changes and not repacked() and not reset and not panel.has_news() and (left := deadline - time.monotonic()) > 0:
             hub.wake.clear()
             if hub.dirty & set(card_ids):
                 left = 0  # Changed while we resolved: don't wait for the next one.
@@ -1288,6 +1295,7 @@ class WallValuesView(HomeAssistantView):
             "reset": reset,
             "cards": {} if reset and not changes else changes,
         }
+        answer.update(panel.answer())
         if view is not None:
             screens = hub.store.screens_since(view, 0 if reset else since)
             if screens is not None:

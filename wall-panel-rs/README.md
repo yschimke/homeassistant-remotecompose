@@ -173,6 +173,7 @@ export HA_URL=http://192.168.1.10:8123 HA_TOKEN=…   # leave these out for the 
 export HA_DASHBOARD=wall-panel   # or leave it out for the default dashboard
 export PANEL_FONT_SCALE=1.33333   # text larger still: with a scale of 1.5, twice its size
 export PANEL_STYLE=ev-dash   # the card style until one is picked on the panel: see above
+export PANEL_NAME='Kitchen wall'   # what Home Assistant calls it until it gets a name there
 export PANEL_KEEPS_BAR=yes   # the bar stays below the cards until its pin is tapped
 export PANEL_SCALE=2   # everything twice as large, half as much across and down; 1.5 works too
 cargo build --release
@@ -180,6 +181,17 @@ cargo build --release
 
 The password, the token and the key end up in the firmware as plain text: don't commit or share a
 build. `cargo run --release` flashes it with [probe-rs](https://probe.rs) and shows its log.
+
+## In Home Assistant
+
+A panel registers itself with the Terrazzo integration when it starts, by its chip's address, and
+says what it shows. What Home Assistant then tells it goes before what the build has: its card style,
+whether the bar stays, and the dashboard it starts on. It can also be made to show a dashboard for a
+while, and goes back when it hasn't been touched for that long. An older integration, and the public
+demo, don't take this, and the panel works as before.
+[How](../docs/architecture/wall-display-api.md#panels-home-assistant-knows).
+
+On the desktop, `--panel desk-1` does the same.
 
 ## Looking after a panel over the network
 

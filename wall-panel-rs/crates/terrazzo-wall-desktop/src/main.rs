@@ -4,7 +4,7 @@
 //! ```text
 //! terrazzo-wall-desktop [--out <directory>] [--demo | --server <url>]
 //!                       [--dashboard <url_path>] [--scale <number>] [--font-scale <number>]
-//!                       [--style <id>] [--layout rich] [--keep-bar]
+//!                       [--style <id>] [--layout rich] [--keep-bar] [--panel <id>]
 //!                       [step…]
 //! ```
 //!
@@ -33,6 +33,9 @@
 //! `--keep-bar` starts with the bar below the cards, as after a tap on its pin. The made-up home was
 //! recorded without it, so there cards come out narrower for it, or end below the bar.
 //!
+//! `--panel desk-1` makes it a panel Home Assistant knows, by that id: it gets a device there, and does
+//! what it is told. Without it, it says nothing of itself.
+//!
 //! It fails if the panel had anything to complain about at the end of a step, other than a tap the
 //! demo refused.
 #![allow(
@@ -49,7 +52,7 @@ use std::process::ExitCode;
 use embedded_graphics::pixelcolor::Rgb565;
 use rc_device::MonoFonts;
 use rc_player::{Time, TouchEvent, TouchPhase};
-use terrazzo_wall_client::{Config, Method, Step};
+use terrazzo_wall_client::{Config, Identity, Method, Step};
 use terrazzo_wall_panel::{PanelFonts, WallPanel};
 
 use home::{Home, Server};
@@ -100,6 +103,7 @@ fn run() -> Result<bool, Failure> {
     let mut style = None;
     let mut layout = None;
     let mut keeps_bar = false;
+    let mut panel = None;
     let mut steps = Vec::new();
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
@@ -110,6 +114,7 @@ fn run() -> Result<bool, Failure> {
             "--server" => server = Some(value()?),
             "--demo" => is_demo = true,
             "--keep-bar" => keeps_bar = true,
+            "--panel" => panel = Some(value()?),
             "--scale" => scale = value()?.parse()?,
             "--style" => style = Some(value()?),
             "--layout" => layout = Some(value()?),
@@ -138,6 +143,12 @@ fn run() -> Result<bool, Failure> {
         font_scale,
         layout: layout.unwrap_or(config.layout.clone()),
         keeps_bar,
+        identity: panel.map(|id| Identity {
+            id,
+            name: "Desktop panel".into(),
+            model: "terrazzo-wall-desktop".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+        }),
         ..config
     };
     let mut desk = Desk::new(home, config);

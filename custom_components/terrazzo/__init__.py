@@ -72,6 +72,8 @@ from . import (
     preview_data,
     push,
     wall,
+    wall_panel_device,
+    wall_panels,
     web_origins,
 )
 from .mcp_view import TerrazzoMcpMetadataView, TerrazzoMcpView
@@ -201,6 +203,12 @@ async def async_setup_entry(hass, entry):
     if not state.get("wall_views"):
         wall.async_register(hass)
         state["wall_views"] = True
+    # The panels among them that say who they are: their settings, and what each is to do
+    # (wall_panels.py).
+    if "wall_panels" not in state:
+        state["wall_panels"] = await wall_panels.WallPanels.async_load(hass)
+        wall_panels.async_register(hass)
+        wall_panel_device.async_register(hass)
     # A dashboard's current values by a short-lived link, for an agent to draw (preview_data.py).
     if not state.get("preview_data"):
         preview_data.async_register(hass)
@@ -282,6 +290,9 @@ async def async_setup_entry(hass, entry):
     # The agent's setup repairs, for the options as they now stand (dashboard_agent.py).
     # The entry isn't marked loaded until this returns, so it is named.
     dashboard_agent.async_check(hass, entry)
+    # Each wall panel's device and entities (wall_panel_device.py).
+    wall_panel_device.async_keep_devices(hass, entry)
+    await hass.config_entries.async_forward_entry_setups(entry, wall_panel_device.PLATFORMS)
     return True
 
 
@@ -306,12 +317,19 @@ def _async_say_copies_gone(hass, dashboards):
 
 async def async_unload_entry(hass, entry):
     """Take Terrazzo's panels out of the sidebar; the static code stays served until restart."""
+    if not await hass.config_entries.async_unload_platforms(entry, wall_panel_device.PLATFORMS):
+        return False
     panel_manager = hass.data.get(DOMAIN, {}).get("panel_manager")
     if panel_manager is not None:
         await panel_manager.async_unload()
     else:
         frontend.async_remove_panel(hass, PANEL_URL_PATH)
     return True
+
+
+async def async_remove_config_entry_device(hass, entry, device):
+    """Whether somebody may delete [device], a wall panel: not while it is connected."""
+    return wall_panel_device.async_remove_device(hass, device)
 
 
 async def async_remove_entry(hass, entry):

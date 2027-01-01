@@ -23,7 +23,7 @@ use rc_codec::ops::{
 use rc_codec::{Header, Op, UntaggedHeader};
 use rc_device::MonoFonts;
 use rc_player::{NextFrame, Time, TouchPhase};
-use terrazzo_wall_client::{Config, Method, Saver, Step};
+use terrazzo_wall_client::{Config, Identity, Method, Saver, Step};
 use terrazzo_wall_panel::{PanelFonts, Prepared, WallPanel};
 
 const SIZE: Size = Size::new(400, 400);
@@ -960,6 +960,35 @@ fn a_panel_can_start_with_the_bar() {
     draw(&mut panel, &mut screen, 0);
     assert!(is_kept(&screen));
     assert_eq!(panel.picked_bar(), None);
+}
+
+/// It has them before it asks for its first cards, and the host keeps them as if picked here.
+#[test]
+fn home_assistant_sets_the_style_and_the_bar_as_it_starts() {
+    let identity = Identity {
+        id: "esp32s3-0011".into(),
+        name: "Kitchen".into(),
+        model: "ESP32".into(),
+        version: "abc".into(),
+    };
+    let mut panel = WallPanel::new(Config {
+        identity: Some(identity),
+        ..common::config(SIZE)
+    });
+    let report = answer(
+        &mut panel,
+        200,
+        br#"{"panel": {"cursor": "1.1", "settings": {"style": "classic", "keeps_bar": true}}}"#,
+    );
+    assert!(report.contains("/panels/esp32s3-0011"), "{report}");
+    assert_eq!(panel.picked_style(), Some("classic"));
+    assert_eq!(panel.picked_bar(), Some(true));
+    common::fetch(&mut panel, &[(&controls(), "{}")]);
+    let mut screen = Screen::new(400, 400);
+    draw(&mut panel, &mut screen, 0);
+    assert!(is_kept(&screen));
+    assert_eq!(panel.picked_style(), None, "it is told once");
+    assert_eq!(panel.picked_bar(), None, "it is told once");
 }
 
 /// Both are in the bar at the board's larger size, and a style leaves the bar there.

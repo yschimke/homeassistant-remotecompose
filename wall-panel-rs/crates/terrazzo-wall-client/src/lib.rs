@@ -14,6 +14,7 @@
 extern crate alloc;
 
 mod api;
+mod panel;
 mod pictures;
 mod saved;
 mod styles;
@@ -23,12 +24,14 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+pub use panel::Identity;
+use panel::{Reports, Visit};
 use pictures::{Key, Pictures};
 pub use saved::{Save, Saver, fitting};
 use saved::{Saved, SavedScreen};
 pub use styles::{Kept, RECOMMENDED, STYLES, known_style};
 
-use api::{Action, ActionAnswer, CardAnswer, Dashboards, Held, HeldAnswer, Layout, Values};
+use api::{Action, ActionAnswer, CardAnswer, Dashboards, Held, HeldAnswer, Layout, Told, Values};
 
 const API: &str = "/api/terrazzo/wall/v1";
 /// `wait: 0` polls this often.
@@ -94,6 +97,9 @@ pub struct Config {
     pub profile: String,
     /// The most memory designs may take. Those not on the view in use go first.
     pub design_bytes: usize,
+    /// Who the panel is to Home Assistant, which can then set it up and have it show things. `None`:
+    /// it doesn't say.
+    pub identity: Option<Identity>,
 }
 
 impl Default for Config {
@@ -113,6 +119,7 @@ impl Default for Config {
             keeps_bar: false,
             profile: "androidx".into(),
             design_bytes: 1024 * 1024,
+            identity: None,
         }
     }
 }
@@ -182,10 +189,16 @@ impl Request {
             Kind::Design(sha) => format!("design {}", short(sha)),
             Kind::Tap => "tap".into(),
             Kind::Hold => "details".into(),
+            Kind::Report => "report".into(),
             Kind::Picture(key, _) => {
                 format!("picture {} {}x{}", key.slot, key.width, key.height)
             }
         }
+    }
+
+    /// Whether it only tells who the panel is and what it shows: nobody waits for that.
+    pub fn is_report(&self) -> bool {
+        self.kind == Kind::Report
     }
 
     /// Whether it only asks for what has changed: a panel makes this one all the time.
@@ -202,6 +215,8 @@ enum Kind {
     Design(String),
     Tap,
     Hold,
+    /// Who the panel is, and what it shows.
+    Report,
     /// With the address it was asked for at.
     Picture(Key, String),
 }
@@ -249,6 +264,9 @@ pub enum Event {
     },
     /// [`WallClient::picture`] has another picture for the document on screen.
     Picture,
+    /// Home Assistant set the card style, or whether the bar stays: [`WallClient::style`] and
+    /// [`WallClient::keeps_bar`] have them. Keep them for the next start.
+    Configured,
     /// One line for a banner or the log. Empty: all is well.
     Status(String),
 }
@@ -334,6 +352,9 @@ pub struct WallClient {
     /// The dashboard and view a panel starts with.
     first: String,
     start: usize,
+    reports: Reports,
+    /// What Home Assistant has the panel show for a while.
+    visit: Option<Visit>,
 }
 
 impl WallClient {
@@ -372,6 +393,8 @@ impl WallClient {
             is_saved: false,
             first: String::new(),
             start,
+            reports: Reports::default(),
+            visit: None,
         }
     }
 
@@ -379,6 +402,8 @@ impl WallClient {
     /// minute old. Call it before [`step`](Self::step) and [`picture`](Self::picture).
     pub fn set_time(&mut self, now_ms: u64) {
         self.now_ms = now_ms;
+        self.end_visit();
+        self.look_for_news();
     }
 
     /// The JPEG for a picture of the document on screen, with a number that is another one for
@@ -507,6 +532,10 @@ impl WallClient {
             self.failed.clear();
             return Step::WaitMs(core::mem::take(&mut self.wait_ms));
         }
+        // First of all: it may be another style, or another dashboard.
+        if self.reports.is_first() && self.config.identity.is_some() {
+            return Step::Request(self.report());
+        }
         if self.dashboards.is_empty() {
             return self.get(
                 Kind::Dashboards,
@@ -525,6 +554,9 @@ impl WallClient {
             self.back_off();
             return self.step();
         }
+        if self.is_report_waiting() {
+            return Step::Request(self.report());
+        }
         if let Some(picture) = self.due_picture() {
             return picture;
         }
@@ -536,7 +568,8 @@ impl WallClient {
         } else {
             self.config.wait_s
         };
-        let path = self.values_path(wait);
+        let mut path = self.values_path(wait);
+        path.push_str(&self.panel_query());
         self.get(
             Kind::Values,
             path,
@@ -550,6 +583,7 @@ impl WallClient {
         match request.kind {
             Kind::Tap => return self.tapped(request, status, body),
             Kind::Hold => return self.held(request, status, body),
+            Kind::Report => return self.reported(status, body),
             _ => {}
         }
         if request.place != self.place {
@@ -576,18 +610,20 @@ impl WallClient {
                 self.failed.push(sha.clone());
                 return self.say(format!("design {}: {reason}", short(sha)));
             }
+            // It may come back as a newer one, or one that has forgotten this panel.
+            self.reports.again();
             self.say(reason);
             return self.back_off();
         }
         let read = match &request.kind {
             Kind::Dashboards => self.take_dashboards(body),
             Kind::Layout => self.take_layout(body),
-            Kind::Values => self.take_values(body),
+            Kind::Values => self.take_values(body).map(|panel| self.take_panel(panel)),
             Kind::Design(sha) => {
                 self.keep_design(sha.clone(), body.to_vec());
                 Ok(())
             }
-            Kind::Tap | Kind::Hold | Kind::Picture(..) => Ok(()),
+            Kind::Tap | Kind::Hold | Kind::Report | Kind::Picture(..) => Ok(()),
         };
         match read {
             Ok(()) => self.failures = 0,
@@ -672,6 +708,12 @@ impl WallClient {
         (&self.dashboard, &self.views, self.config.view)
     }
 
+    /// Another number each time the panel leaves for somewhere, also within a view or to the same one:
+    /// the answer to what was asked before that is dropped, so a poll for it should give way.
+    pub fn place_number(&self) -> u32 {
+        self.place
+    }
+
     /// The card style in use.
     pub fn style(&self) -> &str {
         &self.config.style
@@ -684,6 +726,7 @@ impl WallClient {
             return false;
         }
         self.config.style = style.into();
+        self.reports.picked.style = Some(style.into());
         self.ask_again();
         let name = STYLES.iter().find(|(id, _)| *id == style);
         self.say(name.map_or(style, |(_, name)| name).into());
@@ -702,6 +745,7 @@ impl WallClient {
             return false;
         }
         self.config.keeps_bar = keeps_bar;
+        self.reports.picked.keeps_bar = Some(keeps_bar);
         self.ask_again();
         true
     }
@@ -1027,7 +1071,7 @@ impl WallClient {
         Ok(())
     }
 
-    fn take_values(&mut self, body: &[u8]) -> Result<(), String> {
+    fn take_values(&mut self, body: &[u8]) -> Result<Option<Told>, String> {
         let answer: Values =
             serde_json::from_slice(body).map_err(|_| "the values answer isn't JSON")?;
         if !answer.etag.is_empty() && answer.etag != self.etag {
@@ -1037,6 +1081,7 @@ impl WallClient {
         self.paused = self.config.wait_s == 0;
         let was_whole = self.cursor.is_empty();
         self.cursor = answer.cursor;
+        let panel = answer.panel;
         let is_listed = answer.screens.is_some();
         if let Some(ids) = answer.screens {
             self.take_screens(ids);
@@ -1063,7 +1108,7 @@ impl WallClient {
         self.drop_designs();
         let Some(now) = self.screens.get(self.current) else {
             self.say("this view has nothing to show".into());
-            return Ok(());
+            return Ok(panel);
         };
         let is_back = core::mem::take(&mut self.from_end);
         if !now.shows() {
@@ -1082,7 +1127,7 @@ impl WallClient {
         } else {
             self.show();
         }
-        Ok(())
+        Ok(panel)
     }
 
     /// The view's screens in order, keeping what's known of one still here and the one on screen.

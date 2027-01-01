@@ -1,0 +1,341 @@
+//! What a panel has to do with Home Assistant as a device of it: it says who it is and what it
+//! shows, and is told its settings and what to show.
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
+use crate::api::{Command, News, Picked, Report, Reported, Told};
+use crate::{API, Event, Kind, Method, Place, Request, SHORT_TIMEOUT_MS, WallClient, encode};
+
+/// What it shows is told once it has shown it for this long, so that a few pages in a row are one
+/// report.
+const SETTLED_MS: u64 = 300;
+
+/// Who a panel is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Identity {
+    /// Its own, always the same: 4 to 40 small letters, digits and dashes, such as its chip's address.
+    pub id: String,
+    /// What to call it until it gets a name in Home Assistant.
+    pub name: String,
+    /// What kind of panel it is.
+    pub model: String,
+    /// Its firmware's version.
+    pub version: String,
+}
+
+/// Where the panel was before it was made to show something, and until when it shows that.
+#[derive(Clone, Debug)]
+pub(crate) struct Visit {
+    from: Place,
+    /// How many places the way back had.
+    depth: usize,
+    /// For how long after the last touch.
+    for_ms: u64,
+    until_ms: u64,
+}
+
+/// What a report says that can change.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Shown {
+    dashboard: String,
+    view: usize,
+    title: String,
+    screen: String,
+    style: String,
+    is_dark: bool,
+    keeps_bar: bool,
+}
+
+/// How far Home Assistant has been told.
+#[derive(Default)]
+pub(crate) struct Reports {
+    /// The last answer's: what came before it isn't told again.
+    cursor: String,
+    /// What the last one said.
+    told: Option<Shown>,
+    /// What there is to tell, and since when.
+    news: Option<(Shown, u64)>,
+    /// What was picked on the panel since.
+    pub(crate) picked: Picked,
+    /// What of that is in the report being made.
+    picked_sent: Picked,
+    sent: Shown,
+    /// It didn't take one: no more until it may be another.
+    is_refused: bool,
+}
+
+impl Reports {
+    /// Whether there has been none yet.
+    pub(crate) fn is_first(&self) -> bool {
+        self.told.is_none() && !self.is_refused
+    }
+
+    /// Home Assistant may not know this panel any more.
+    pub(crate) fn again(&mut self) {
+        self.told = None;
+        self.is_refused = false;
+    }
+}
+
+impl WallClient {
+    /// Whether there is something to tell Home Assistant. A poll the host is holding should give way
+    /// to it.
+    pub fn is_report_waiting(&self) -> bool {
+        let is_settled = |since: u64| self.now_ms.saturating_sub(since) >= SETTLED_MS;
+        self.config.identity.is_some()
+            && !self.reports.is_refused
+            && self
+                .reports
+                .news
+                .as_ref()
+                .is_some_and(|(_, since)| is_settled(*since))
+    }
+
+    /// Somebody touched the panel: what it was made to show stays for longer.
+    pub fn touched(&mut self) {
+        if let Some(visit) = &mut self.visit {
+            visit.until_ms = self.now_ms.saturating_add(visit.for_ms);
+        }
+    }
+
+    /// Looks whether what is on the screen is something else than was told.
+    pub(crate) fn look_for_news(&mut self) {
+        if self.config.identity.is_none() || self.reports.is_refused || self.reports.told.is_none()
+        {
+            return;
+        }
+        // On its way somewhere: not yet.
+        if self.cursor.is_empty() || self.relayout || self.is_saved {
+            return;
+        }
+        let is_picked = self.reports.picked != Picked::default();
+        if self.is_shown(self.reports.told.as_ref()) && !is_picked {
+            self.reports.news = None;
+        } else if !self.is_shown(self.reports.news.as_ref().map(|(shown, _)| shown)) {
+            self.reports.news = Some((self.what_is_shown(), self.now_ms));
+        }
+    }
+
+    /// Compares without making texts, as this is asked with each frame.
+    fn is_shown(&self, other: Option<&Shown>) -> bool {
+        other.is_some_and(|other| {
+            other.view == self.config.view
+                && other.is_dark == self.config.dark
+                && other.keeps_bar == self.config.keeps_bar
+                && other.dashboard == self.dashboard
+                && other.screen == self.screen().unwrap_or_default()
+                && other.style == self.config.style
+                && other.title == self.title()
+        })
+    }
+
+    fn what_is_shown(&self) -> Shown {
+        Shown {
+            dashboard: self.dashboard.clone(),
+            view: self.config.view,
+            title: self.title().into(),
+            screen: self.screen().unwrap_or_default().into(),
+            style: self.config.style.clone(),
+            is_dark: self.config.dark,
+            keeps_bar: self.config.keeps_bar,
+        }
+    }
+
+    /// What the poll says of the panel.
+    pub(crate) fn panel_query(&self) -> String {
+        match &self.config.identity {
+            Some(who) if self.reports.told.is_some() => format!(
+                "&panel={}&panel_since={}",
+                encode(&who.id),
+                encode(&self.reports.cursor)
+            ),
+            _ => String::new(),
+        }
+    }
+
+    pub(crate) fn report(&mut self) -> Request {
+        let shown = self.what_is_shown();
+        let picked = core::mem::take(&mut self.reports.picked);
+        let [id, name, model, version] = match &self.config.identity {
+            Some(who) => [&who.id, &who.name, &who.model, &who.version].map(String::as_str),
+            None => [""; 4],
+        };
+        let report = Report {
+            since: &self.reports.cursor,
+            name,
+            model,
+            version,
+            width: self.config.width,
+            height: self.config.height,
+            scale: self.config.scale(),
+            font_scale: self.config.font_scale(),
+            style: &shown.style,
+            dark: shown.is_dark,
+            keeps_bar: shown.keeps_bar,
+            dashboard: &shown.dashboard,
+            view: shown.view,
+            view_title: &shown.title,
+            screen: &shown.screen,
+            picked: &picked,
+        };
+        let body = serde_json::to_string(&report).unwrap_or_default();
+        let path = format!("{API}/panels/{}", encode(id));
+        self.reports.news = None;
+        self.reports.picked_sent = picked;
+        self.reports.sent = shown;
+        Request {
+            method: Method::Post,
+            path,
+            body,
+            timeout_ms: SHORT_TIMEOUT_MS,
+            kind: Kind::Report,
+            place: self.place,
+        }
+    }
+
+    pub(crate) fn reported(&mut self, status: u16, body: &[u8]) {
+        let picked = core::mem::take(&mut self.reports.picked_sent);
+        if status == 0 {
+            // What was picked since then is newer.
+            let newer = core::mem::take(&mut self.reports.picked);
+            self.reports.picked = Picked {
+                style: newer.style.or(picked.style),
+                keeps_bar: newer.keeps_bar.or(picked.keeps_bar),
+            };
+            self.reports.again();
+            self.say("can't reach Home Assistant".into());
+            return self.back_off();
+        }
+        self.failures = 0;
+        let answer = serde_json::from_slice::<Reported>(body).ok();
+        let Some(answer) = answer.filter(|_| status == 200) else {
+            // An older integration, or a guest who may only look. All else works.
+            self.reports.is_refused = true;
+            return;
+        };
+        self.reports.told = Some(core::mem::take(&mut self.reports.sent));
+        self.take_news(answer.panel);
+    }
+
+    pub(crate) fn take_panel(&mut self, told: Option<Told>) {
+        match told {
+            Some(Told::News(news)) => self.take_news(news),
+            Some(Told::Unknown) => self.reports.again(),
+            None => {}
+        }
+    }
+
+    fn take_news(&mut self, news: News) {
+        self.reports.cursor = news.cursor;
+        if let Some(settings) = news.settings {
+            self.configure(settings);
+        }
+        for command in news.commands {
+            if command.kind == "show" {
+                self.show_place(command);
+            }
+        }
+    }
+
+    /// Takes what Home Assistant has set. What was picked on the panel meanwhile is newer.
+    fn configure(&mut self, settings: crate::api::Settings) {
+        let (mut is_other, mut is_kept) = (false, false);
+        let picked = &self.reports.picked;
+        if let Some(style) = settings.style.filter(|_| picked.style.is_none())
+            && style != self.config.style
+        {
+            self.config.style = style;
+            (is_other, is_kept) = (true, true);
+        }
+        if let Some(keeps_bar) = settings.keeps_bar.filter(|_| picked.keeps_bar.is_none())
+            && keeps_bar != self.config.keeps_bar
+        {
+            self.config.keeps_bar = keeps_bar;
+            (is_other, is_kept) = (true, true);
+        }
+        if let Some(dark) = settings.dark
+            && dark != self.config.dark
+        {
+            self.config.dark = dark;
+            is_other = true;
+        }
+        if is_kept {
+            self.events.push_back(Event::Configured);
+        }
+        if let Some(start) = settings.start
+            && start != self.config.dashboard
+        {
+            let was_there = self.dashboard == self.first;
+            self.config.dashboard.clone_from(&start);
+            self.first.clone_from(&start);
+            if self.dashboard.is_empty() {
+                // It starts there.
+            } else if was_there && self.visit.is_none() && self.way_back.is_empty() {
+                self.go(start, None);
+                return;
+            }
+        }
+        if is_other {
+            self.ask_again();
+        }
+    }
+
+    /// Goes to a dashboard, or to one of its views, with nothing to go back to.
+    fn go(&mut self, dashboard: String, view: Option<String>) {
+        self.way_back.clear();
+        self.visit = None;
+        self.set_dashboard(dashboard);
+        self.config.view = 0;
+        self.leave_place();
+        self.wanted_view = view.unwrap_or_default();
+    }
+
+    fn show_place(&mut self, command: Command) {
+        let Some(dashboard) = command.dashboard else {
+            return;
+        };
+        if command.seconds == 0 {
+            return self.go(dashboard, command.view);
+        }
+        // Shown one after the other, they all go back to where the first was shown.
+        let visit = self.visit.take().unwrap_or_else(|| Visit {
+            from: Place {
+                dashboard: self.dashboard.clone(),
+                view: self.config.view,
+                screen: self.screen().map(ToString::to_string).unwrap_or_default(),
+            },
+            depth: self.way_back.len(),
+            for_ms: 0,
+            until_ms: 0,
+        });
+        let mut way_back: Vec<Place> = core::mem::take(&mut self.way_back);
+        way_back.truncate(visit.depth);
+        way_back.push(visit.from.clone());
+        self.way_back = way_back;
+        self.set_dashboard(dashboard);
+        self.config.view = 0;
+        self.leave_place();
+        self.wanted_view = command.view.unwrap_or_default();
+        let for_ms = u64::from(command.seconds).saturating_mul(1000);
+        self.visit = Some(Visit {
+            for_ms,
+            until_ms: self.now_ms.saturating_add(for_ms),
+            ..visit
+        });
+    }
+
+    /// Goes back from what the panel was made to show, once its time is over.
+    pub(crate) fn end_visit(&mut self) {
+        let Some(visit) = &self.visit else { return };
+        if self.way_back.len() <= visit.depth {
+            // Somebody went back already.
+            self.visit = None;
+        } else if self.now_ms >= visit.until_ms {
+            let depth = visit.depth.saturating_add(1);
+            self.visit = None;
+            self.way_back.truncate(depth);
+            self.go_back();
+        }
+    }
+}

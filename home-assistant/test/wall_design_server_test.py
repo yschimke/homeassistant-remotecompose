@@ -63,7 +63,8 @@ def load():
     names = ['voluptuous', 'aiohttp']
     for name in ('', '.auth', '.auth.permissions', '.auth.permissions.const', '.components',
                  '.components.http', '.const', '.core', '.exceptions', '.helpers',
-                 '.helpers.aiohttp_client', '.helpers.template', '.util'):
+                 '.helpers.aiohttp_client', '.helpers.dispatcher', '.helpers.event',
+                 '.helpers.storage', '.helpers.template', '.util'):
         names.append('homeassistant' + name)
     stubs = {name: Stub(name) for name in names}
     for stub in stubs.values():
