@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth as uiFillMaxWidth
 import androidx.compose.foundation.layout.height as uiHeight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -22,6 +23,8 @@ import ee.schimke.composeai.rccreation.compose.modifier.fillMaxWidth
 import ee.schimke.composeai.rccreation.compose.modifier.height
 import ee.schimke.composeai.rccreation.compose.state.rdp
 import ee.schimke.composeai.rccreation.compose.state.rs
+import ee.schimke.ha.rc.FixedHaClock
+import ee.schimke.ha.rc.LocalHaClock
 import ee.schimke.ha.rc.androidXExperimental
 import ee.schimke.ha.rc.components.HaTheme
 import ee.schimke.ha.rc.components.ProvideHaTheme
@@ -29,6 +32,7 @@ import ee.schimke.ha.rc.components.RemoteHaImageInline
 import ee.schimke.ha.rc.components.RemoteHaImageNamed
 import ee.schimke.ha.rc.components.RemoteHaImageUrl
 import ee.schimke.ha.rc.ui.HaEmbeddedPlayer
+import java.time.ZonedDateTime
 
 /**
  * Image samples — exercise the three ways RemoteCompose carries images into a `.rc` document:
@@ -213,6 +217,8 @@ fun ImageUrl_Probe_Frame0() = ProbeUrlHost(theme = HaTheme.Light, url = SAMPLE_U
 @Composable
 fun ImageUrl_Probe_Frame1() = ProbeUrlHost(theme = HaTheme.Light, url = SAMPLE_URL_FRAME_1)
 
+private val ProbeNow: ZonedDateTime = ZonedDateTime.parse("2026-05-05T10:08:00Z")
+
 @Composable
 private fun ProbeUrlHost(theme: HaTheme, url: String) {
   val context = LocalContext.current
@@ -227,14 +233,18 @@ private fun ProbeUrlHost(theme: HaTheme, url: String) {
         ),
       )
     }
-  Box(modifier = Modifier.uiFillMaxWidth().uiHeight(IMAGE_BOX_HEIGHT_DP.dp)) {
-    HaEmbeddedPlayer(profile = androidXExperimental, bitmapLoader = bitmapLoader) {
-      ProvideHaTheme(theme) {
-        RemoteHaImageUrl(
-          url = url,
-          contentDescription = "url probe sample".rs,
-          modifier = RemoteModifier.fillMaxWidth().height(IMAGE_BOX_HEIGHT_DP.rdp),
-        )
+  // [RecordingBitmapLoader] hides the Coil loader's own cache lookup, so the player decodes the
+  // picture itself. A frozen clock makes it do that before the frame the capture takes.
+  CompositionLocalProvider(LocalHaClock provides FixedHaClock(ProbeNow)) {
+    Box(modifier = Modifier.uiFillMaxWidth().uiHeight(IMAGE_BOX_HEIGHT_DP.dp)) {
+      HaEmbeddedPlayer(profile = androidXExperimental, bitmapLoader = bitmapLoader) {
+        ProvideHaTheme(theme) {
+          RemoteHaImageUrl(
+            url = url,
+            contentDescription = "url probe sample".rs,
+            modifier = RemoteModifier.fillMaxWidth().height(IMAGE_BOX_HEIGHT_DP.rdp),
+          )
+        }
       }
     }
   }
