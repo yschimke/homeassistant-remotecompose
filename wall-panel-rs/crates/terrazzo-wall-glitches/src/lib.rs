@@ -180,6 +180,8 @@ pub struct Watch {
     /// Changes in a row.
     streak: u32,
     touched_at: Option<u64>,
+    /// When a finger last came down.
+    pressed_at: Option<u64>,
     is_down: bool,
     /// How often a finger came down that no change has answered yet.
     presses: u32,
@@ -206,6 +208,7 @@ impl Watch {
             changed_at: 0,
             streak: 0,
             touched_at: None,
+            pressed_at: None,
             is_down: false,
             presses: 0,
             waiting: None,
@@ -227,6 +230,7 @@ impl Watch {
         }
         if is_down && !self.is_down {
             self.waiting = None;
+            self.pressed_at = Some(at_ms);
             self.presses = self.presses.saturating_add(1);
         } else if !is_down && self.is_down {
             // What changed while it was down was its answer.
@@ -361,7 +365,8 @@ impl Watch {
         let percent = percent(changed.count, self.cells.len());
         let ms = at_ms.saturating_sub(self.page_at);
         let is_mostly_back = back.count.saturating_mul(2) >= changed.count;
-        let is_late = !self.is_settled && !is_asked_since(touched_at, self.page_at);
+        // Not since the finger that turned to it went up, which may be after the page is there.
+        let is_late = !self.is_settled && !is_asked_since(self.pressed_at, self.page_at);
         if let Some((by, area)) = moved {
             // All else that changed did so for this.
             let what = What::Moved {
@@ -461,8 +466,8 @@ impl Cell {
     }
 }
 
-fn is_asked_since(touched_at: Option<u64>, page_at: u64) -> bool {
-    touched_at.is_some_and(|at| at > page_at)
+fn is_asked_since(pressed_at: Option<u64>, page_at: u64) -> bool {
+    pressed_at.is_some_and(|at| at > page_at)
 }
 
 fn percent(part: usize, all: usize) -> usize {

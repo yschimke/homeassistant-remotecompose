@@ -306,6 +306,30 @@ fn a_photo_that_comes_after_its_page_is_late() {
 }
 
 #[test]
+fn a_photo_is_late_too_when_the_page_shows_before_the_finger_is_up() {
+    let photo = |screen: Screen| screen.fill([200, 160, 400, 240], 0x1234);
+    let page = Screen::new().card(TOP, 1);
+    let mut panel = Panel::on(&home(1, 104));
+    panel.watch.touched(60_000, true);
+    panel.turn += 1;
+    panel.show(60_060, &page);
+    panel.watch.touched(60_120, false);
+    panel.show(61_260, &photo(page.clone()));
+    let (ms, percent) = (1200, 25);
+    assert_eq!(panel.whats(), [What::Late { ms, percent }]);
+
+    // Not if it's what another touch asked for, also right after the swipe.
+    let mut panel = Panel::on(&home(1, 104));
+    panel.watch.touched(60_000, true);
+    panel.turn += 1;
+    panel.show(60_060, &page);
+    panel.watch.touched(60_120, false);
+    panel.tap(60_200);
+    panel.show(60_600, &photo(page));
+    assert_eq!(panel.whats(), []);
+}
+
+#[test]
 fn a_touch_that_shows_late_is_slow() {
     let mut panel = Panel::on(&home(1, 104));
     panel.tap(60_000);
