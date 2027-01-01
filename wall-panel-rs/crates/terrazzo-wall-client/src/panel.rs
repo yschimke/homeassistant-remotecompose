@@ -4,12 +4,16 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::api::{Command, News, Picked, Report, Reported, Told};
-use crate::{API, Event, Kind, Method, Place, Request, SHORT_TIMEOUT_MS, WallClient, encode};
+use crate::api::{Command, News, Picked, Posted, Report, Reported, Told};
+use crate::{
+    API, Event, Kind, Method, Place, Request, SHORT_TIMEOUT_MS, SetUp, WallClient, encode,
+};
 
 /// What it shows is told once it has shown it for this long, so that a few pages in a row are one
 /// report.
 const SETTLED_MS: u64 = 300;
+/// What a dashboard that Home Assistant makes for one panel starts with.
+const OWN: &str = "terrazzo-panel.";
 
 /// Who a panel is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,7 +40,7 @@ pub(crate) struct Visit {
 }
 
 /// What a report says that can change.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Shown {
     dashboard: String,
     view: usize,
@@ -45,6 +49,7 @@ struct Shown {
     style: String,
     is_dark: bool,
     keeps_bar: bool,
+    scales: [f32; 2],
 }
 
 /// How far Home Assistant has been told.
@@ -106,7 +111,7 @@ impl WallClient {
             return;
         }
         // On its way somewhere: not yet.
-        if self.cursor.is_empty() || self.relayout || self.is_saved {
+        if self.cursor.is_empty() || self.relayout || self.is_saved || self.dashboards.is_empty() {
             return;
         }
         let is_picked = self.reports.picked != Picked::default();
@@ -123,6 +128,7 @@ impl WallClient {
             other.view == self.config.view
                 && other.is_dark == self.config.dark
                 && other.keeps_bar == self.config.keeps_bar
+                && other.scales == self.scales()
                 && other.dashboard == self.dashboard
                 && other.screen == self.screen().unwrap_or_default()
                 && other.style == self.config.style
@@ -139,6 +145,7 @@ impl WallClient {
             style: self.config.style.clone(),
             is_dark: self.config.dark,
             keeps_bar: self.config.keeps_bar,
+            scales: self.scales(),
         }
     }
 
@@ -228,6 +235,9 @@ impl WallClient {
 
     fn take_news(&mut self, news: News) {
         self.reports.cursor = news.cursor;
+        if let Some(seconds) = news.watch {
+            self.watch(seconds);
+        }
         if let Some(settings) = news.settings {
             self.configure(settings);
         }
@@ -260,25 +270,93 @@ impl WallClient {
             self.config.dark = dark;
             is_other = true;
         }
+        let scales = self.scales();
+        let set_up = SetUp {
+            scale: settings.scale,
+            font_scale: settings.font_scale,
+            start: settings.start,
+            layout: settings.layout,
+        };
+        let is_another_start = set_up.start != self.config.set_up.start;
+        is_kept |= set_up != self.config.set_up;
+        self.config.set_up = set_up;
+        is_other |= self.scales() != scales;
         if is_kept {
             self.events.push_back(Event::Configured);
         }
-        if let Some(start) = settings.start
-            && start != self.config.dashboard
-        {
-            let was_there = self.dashboard == self.first;
-            self.config.dashboard.clone_from(&start);
-            self.first.clone_from(&start);
-            if self.dashboard.is_empty() {
-                // It starts there.
-            } else if was_there && self.visit.is_none() && self.way_back.is_empty() {
-                self.go(start, None);
-                return;
-            }
+        if is_another_start && self.start_elsewhere() {
+            return;
         }
         if is_other {
             self.ask_again();
         }
+    }
+
+    /// Takes the dashboard to start on as it is now, and goes there if the panel was at its start.
+    /// False if it wasn't, and stays.
+    fn start_elsewhere(&mut self) -> bool {
+        // One that is made for this panel is new in the list, and another may be the default.
+        self.dashboards.clear();
+        let was_there =
+            self.dashboard == self.first && self.visit.is_none() && self.way_back.is_empty();
+        if let Some(start) = &self.config.set_up.start {
+            self.first.clone_from(start);
+        }
+        if was_there && !self.dashboard.is_empty() {
+            // The list says which, if it's the default.
+            self.go(String::new(), None);
+        }
+        was_there
+    }
+
+    /// Starts as the build has it, if what is on is a dashboard made for this panel that isn't there
+    /// any more. Home Assistant may have forgotten the panel, or be an older one again.
+    pub(crate) fn leave_lost_start(&mut self) -> bool {
+        let is_lost = self.dashboard.starts_with(OWN) && self.config.set_up.start.is_some();
+        if is_lost {
+            self.config.set_up.start = None;
+            self.events.push_back(Event::Configured);
+            self.dashboards.clear();
+            self.go(String::new(), None);
+            // It may know this panel, and tell it anew.
+            self.reports.again();
+        }
+        is_lost
+    }
+
+    /// Whether Home Assistant knows this panel.
+    pub(crate) fn is_known(&self) -> bool {
+        self.reports.told.is_some()
+    }
+
+    /// Whether somebody watches the screen from afar: post what is on it to
+    /// [`frames_path`](Self::frames_path) as it changes.
+    pub fn is_watched(&self) -> bool {
+        self.now_ms < self.watched_until_ms
+    }
+
+    /// Takes the answer to a posted frame. Says whether it has arrived: if not, the whole screen has to
+    /// follow.
+    pub fn posted(&mut self, status: u16, body: &[u8]) -> bool {
+        match serde_json::from_slice::<Posted>(body) {
+            Ok(answer) if status == 200 => self.watch(answer.watch),
+            // Not this panel any more, or an older integration.
+            _ if status == 404 => self.watch(0),
+            _ => {}
+        }
+        status == 200
+    }
+
+    fn watch(&mut self, seconds: u32) {
+        self.watched_until_ms = self
+            .now_ms
+            .saturating_add(u64::from(seconds).saturating_mul(1000));
+    }
+
+    /// Where a frame is posted. `None` for a panel that Home Assistant doesn't know.
+    pub fn frames_path(&self) -> Option<String> {
+        let who = self.config.identity.as_ref().filter(|_| self.is_known())?;
+        Some(format!("{API}/panels/{}/frame", encode(&who.id)))
     }
 
     /// Goes to a dashboard, or to one of its views, with nothing to go back to.

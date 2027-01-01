@@ -1,19 +1,19 @@
 //! The first view's pages and values in flash, for the panel to show them right after a restart, and
-//! the card style that was picked on it and whether its bar stays.
+//! the card style that was picked on it, whether its bar stays, and what Home Assistant has set.
 //!
 //! `terrazzo-wall-client`'s `Saver` decides when to write: half a minute after a start, and then
 //! once an hour at most, if anything has changed. What the home shows is in flash unencrypted, as the
 //! network's password is.
 use alloc::vec::Vec;
 
-use embassy_futures::select::{Either, select};
+use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use esp_bootloader_esp_idf::partitions::FlashStorage;
 use portable_atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use terrazzo_wall_client::{Kept as Chosen, Save, fitting};
+use terrazzo_wall_client::{Kept as Chosen, Save, SetUp, fitting};
 use terrazzo_wall_slots::Fault;
 use terrazzo_wall_slots::shelf::{Kept, Shelf};
 
@@ -36,6 +36,8 @@ const SETTLED: Duration = Duration::from_secs(2);
 pub(crate) static STYLE: Signal<CriticalSectionRawMutex, &'static str> = Signal::new();
 /// Whether the bar is to stay, to write.
 pub(crate) static BAR: Signal<CriticalSectionRawMutex, bool> = Signal::new();
+/// What Home Assistant has set, to write.
+pub(crate) static SET_UP: Signal<CriticalSectionRawMutex, SetUp> = Signal::new();
 /// What to write next.
 pub(crate) static SAVES: Channel<CriticalSectionRawMutex, Save, 1> = Channel::new();
 /// The last one couldn't be written.
@@ -110,6 +112,9 @@ pub(crate) async fn read_choice(life: &Life) -> Chosen {
             if let Some(stays) = chosen.keeps_bar {
                 log!("bar: stays: {stays}, picked on the panel");
             }
+            if let Some(set_up) = &chosen.set_up {
+                log!("set in Home Assistant: {set_up:?}");
+            }
             chosen
         }
         Err(fault) => {
@@ -129,13 +134,17 @@ fn choice(flash: &mut FlashStorage<'_>) -> Result<Chosen, Fault> {
 
 /// The next thing that is chosen.
 async fn chosen() -> Chosen {
-    match select(STYLE.wait(), BAR.wait()).await {
-        Either::First(style) => Chosen {
+    match select3(STYLE.wait(), BAR.wait(), SET_UP.wait()).await {
+        Either3::First(style) => Chosen {
             style: Some(style),
             ..Chosen::default()
         },
-        Either::Second(stays) => Chosen {
+        Either3::Second(stays) => Chosen {
             keeps_bar: Some(stays),
+            ..Chosen::default()
+        },
+        Either3::Third(set_up) => Chosen {
+            set_up: Some(set_up),
             ..Chosen::default()
         },
     }
@@ -154,7 +163,7 @@ pub(crate) async fn write_choice(life: &'static Life) {
         let Some(flash) = flash.as_mut() else {
             continue;
         };
-        match write_chosen(flash, new).await {
+        match write_chosen(flash, new.clone()).await {
             Ok(true) => log!("card style and bar: wrote {new:?}"),
             Ok(false) => log!("card style and bar: no room in flash for {new:?}"),
             Err(fault) => log!("card style and bar: can't be written: {fault:?}"),

@@ -12,7 +12,7 @@ Design: `docs/architecture/wall-display-api.md`, "Panels Home Assistant knows".
 import math
 import re
 
-from . import wall_api
+from . import wall_api, wall_pages
 
 PANEL_ID = re.compile(r"^[a-z0-9][a-z0-9-]{3,39}$")
 # More than a home has: a panel registers itself, so something has to stop one that makes up ids.
@@ -67,6 +67,15 @@ def _short_text(value):
     return value.strip()
 
 
+def _factor(least, most):
+    def checked_factor(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not least <= value <= most:
+            raise ValueError(f"must be a number from {least} to {most}")
+        return float(value)
+
+    return checked_factor
+
+
 # What can be set for each panel, with what checks a value and gives the one to keep. One that isn't
 # set, or is set to None, is as the panel has it. Another module may add its own.
 SETTINGS = {
@@ -76,7 +85,15 @@ SETTINGS = {
     "keeps_bar": _flag,
     # The `url_path` of the dashboard it starts on.
     "start": _short_text,
+    # How many pixels a dp is, and how much larger text is on top of that.
+    "scale": _factor(0.75, 4),
+    "font_scale": _factor(0.75, 3),
+    # The views it shows, and the cards it leaves out (wall_pages.py).
+    "pages": wall_pages.clean_pages,
+    "hidden": wall_pages.clean_hidden,
 }
+# What a panel isn't told: it only asks for the dashboard that is made of them.
+COMPOSED = ("pages", "hidden")
 
 
 def checked(changes):
@@ -91,6 +108,8 @@ def checked(changes):
             out[key] = None if value is None else SETTINGS[key](value)
         except ValueError as failure:
             raise Refused(400, f"{key} {failure}.") from None
+        if key in COMPOSED and not out[key]:
+            out[key] = None
     return out
 
 
@@ -133,6 +152,18 @@ class Panel:
     @property
     def name(self):
         return self.settings.get("name") or self.about.get("name") or "Wall panel"
+
+    @property
+    def is_composed(self):
+        """Whether views or cards were chosen for it, so that it has a dashboard of its own."""
+        return any(self.settings.get(key) for key in COMPOSED)
+
+    def told_settings(self):
+        """Each setting a panel is told, with None for one that isn't set."""
+        out = {key: self.settings.get(key) for key in SETTINGS if key not in COMPOSED}
+        if self.is_composed:
+            out["start"] = wall_pages.panel_path(self.id)
+        return out
 
     def is_connected(self, now):
         return self.polls > 0 or (self.seen_at is not None and now - self.seen_at < GONE_AFTER)
@@ -198,7 +229,12 @@ class Panels:
         settings = {key: value for key, value in {**panel.settings, **changes}.items() if value is not None}
         if settings == panel.settings:
             return False
+        was_composed = panel.is_composed
         panel.settings = settings
+        shown = panel.place.get("dashboard")
+        if panel.is_composed and not was_composed and "start" not in settings and is_listed(shown):
+            # It goes on with the dashboard it has, less what is hidden.
+            settings["start"] = shown
         panel.revision += 1
         return True
 
@@ -244,8 +280,13 @@ class Panels:
         }
         if revision != panel.revision:
             # Each of them, so that one not set any more is as the panel has it again.
-            out["settings"] = {key: panel.settings.get(key) for key in SETTINGS}
+            out["settings"] = panel.told_settings()
         return out
+
+
+def is_listed(url_path):
+    """Whether [url_path] is a dashboard of Home Assistant's, not one that is made for a panel."""
+    return bool(url_path) and not url_path.startswith("terrazzo-")
 
 
 def _numbers(cursor):

@@ -354,7 +354,7 @@ The answer is `{"panel": …}`, with what the panel is told after the cursor `si
 
 ```json
 {"cursor": "4.1798797419001", "watch": 0,
- "settings": {"name": null, "style": "braun", "dark": null, "keeps_bar": null, "start": null},
+ "settings": {"name": null, "style": "braun", "dark": null, "keeps_bar": null, "start": null, "scale": 2, "font_scale": null},
  "commands": [{"id": 1798797419001, "kind": "show", "dashboard": "wall-panel", "view": "door", "seconds": 30}]}
 ```
 
@@ -372,6 +372,40 @@ The answer is `{"panel": …}`, with what the panel is told after the cursor `si
 - **Any other answer than 200** means no reports: an integration from before this has a 404, and the
   public demo refuses every `POST`. The panel works without, and tries again when Home Assistant was
   away. A home has at most 50 panels.
+
+### `POST /panels/{id}/frame`: what is on the glass
+
+While `watch` in an answer is above 0, somebody watches the panel in the app, and the panel posts the
+pixels it has on its screen: all of them first, some rows at a time, then only the rows that changed. So the app shows
+exactly what hangs on the wall, and follows a finger on it. The body is
+[`terrazzo-wall-frames`](../../wall-panel-rs/crates/terrazzo-wall-frames)'s: `ROWS`, the width and
+height (u16), the frame's number and the one it changes, or 0 for the first of a whole screen (u32), the finger's x and y
+(u16, 65535 for none), how many spans of rows there are (u16), each span's first row and count (u16), and
+then those rows as zlib-packed runs of RGB565. All numbers are little-endian. The answer is
+`{"watch": 60}`, in seconds: at 0 the panel stops. 409 is for a frame that changes one Home Assistant
+doesn't have: send the whole screen again.
+
+The last screen is in memory while someone watches, and then gone.
+
+### A panel's own dashboard
+
+An administrator manages panels in the Terrazzo app, over Home Assistant's websocket
+([`wall_manage.py`](../../custom_components/terrazzo/wall_manage.py)):
+
+| Command | What it does |
+|---|---|
+| `terrazzo/wall_panels/subscribe` | every panel, its settings and what it shows, as they change |
+| `terrazzo/wall_panels/content` | the dashboards, views and cards a panel's user may see |
+| `terrazzo/wall_panels/update` | changes settings: `scale`, `font_scale`, `pages`, `hidden` and those above; `null` gives one back to the panel |
+| `terrazzo/wall_panels/watch` | the panel's screen as PNGs of the rows that changed, and its finger |
+
+`pages` are the views a panel turns through, in order and from any dashboards, and `hidden` are the cards
+it leaves out. The panel knows neither. It is told to start on `terrazzo-panel.<id>`, a dashboard that is
+made of them ([`wall_pages.py`](../../custom_components/terrazzo/wall_pages.py)), and asks for it like any
+other. The saved dashboards don't change. `GET /dashboards?panel=<id>` lists it first. A card's link to
+another view goes to the panel's own copy of it, if it has one. A card stays hidden while it is moved, and
+after an edit as long as its type and entities are those of one card only. It is hidden on that view only:
+the same view opened as the plain dashboard, such as by an automation, has it.
 
 ## The details dashboards
 

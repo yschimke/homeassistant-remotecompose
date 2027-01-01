@@ -1,0 +1,18 @@
+[package]
+name = "terrazzo-wall-frames"
+description = "What changed on a wall panel's screen, packed for someone who watches it from afar"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+# For `as_chunks`.
+rust-version = "1.88"
+publish = false
+
+[dependencies]
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
+
+[dev-dependencies]
+miniz_oxide = { version = "0.9", features = ["with-alloc"] }
+
+[lints]
+workspace = true

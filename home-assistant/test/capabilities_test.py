@@ -32,11 +32,12 @@ class ReplyTest(unittest.TestCase):
 
     def test_an_administrators_commands_are_left_out_for_everyone_else(self):
         person = reply(mcp_user='agent')['capabilities']
-        for key in ('mcp', 'edit_apply', 'design_server_open'):
+        for key in ('mcp', 'edit_apply', 'design_server_open', 'wall_panels'):
             self.assertNotIn(key, person)
         admin = reply(is_admin=True)['capabilities']
         self.assertEqual(admin['edit_apply'], 1)
         self.assertEqual(admin['design_server_open'], 1)
+        self.assertEqual(admin['wall_panels'], 1)
         self.assertEqual(admin['mcp'], {'enabled': False})
 
     def test_the_mcp_servers_own_user_is_told_it_is_on(self):

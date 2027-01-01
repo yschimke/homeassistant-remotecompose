@@ -4,8 +4,11 @@ from homeassistant.const import EVENT_PANELS_UPDATED, EntityCategory
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 
-from . import wall, wall_api
+from . import wall, wall_api, wall_pages
 from .wall_panel_device import WallPanelEntity, async_add_panels, async_show, async_user
+
+# What a panel's own dashboard is called, made of the views chosen for it in the app.
+CHOSEN_VIEWS = "Chosen views"
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -39,12 +42,19 @@ class PanelDashboard(WallPanelEntity, SelectEntity):
             dashboards = await wall._wall_dashboards(self.hass, await async_user(self.hass, self.panel))
         except HomeAssistantError:
             dashboards = []
+        if self.panel.is_composed:
+            dashboards = [{"title": CHOSEN_VIEWS, "url_path": wall_pages.panel_path(self.panel.id)}, *dashboards]
         titles = [dashboard["title"] for dashboard in dashboards]
         self._paths = {
             title if titles.count(title) == 1 else f"{title} ({dashboard['url_path']})": dashboard["url_path"]
             for title, dashboard in zip(titles, dashboards)
         }
         self._attr_options = list(self._paths)
+
+    @callback
+    def panel_changed(self):
+        # Views may have been chosen for it, or not any more.
+        self.async_schedule_update_ha_state(True)
 
     @property
     def current_option(self):

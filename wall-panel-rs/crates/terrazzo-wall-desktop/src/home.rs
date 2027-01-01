@@ -79,6 +79,19 @@ impl Home {
         }
     }
 
+    /// Posts what is on the screen, and waits for the answer: its status, 0 for none, and its body.
+    pub(crate) fn post(&self, path: &str, body: &[u8]) -> (u16, Vec<u8>) {
+        match self {
+            Self::Sample { .. } => (0, Vec::new()),
+            Self::Server { server, .. } => {
+                server.post_bytes(path, body).unwrap_or_else(|failure| {
+                    eprintln!("{failure}");
+                    (0, Vec::new())
+                })
+            }
+        }
+    }
+
     /// Drops the request being made.
     pub(crate) fn give_up(&mut self) {
         match self {
@@ -254,6 +267,13 @@ impl Server {
             *access = self.token(&form, Some(&refresh))?;
         }
         Ok(access.token.clone())
+    }
+
+    fn post_bytes(&self, path: &str, body: &[u8]) -> Result<(u16, Vec<u8>), Failure> {
+        let call = self.agent.post(format!("{}{path}", self.url));
+        let call = call.header("Authorization", format!("Bearer {}", self.access()?));
+        let mut answer = call.content_type("application/octet-stream").send(body)?;
+        Ok((answer.status().as_u16(), answer.body_mut().read_to_vec()?))
     }
 
     fn exchange(&self, request: &Request) -> Result<(u16, Vec<u8>), Failure> {

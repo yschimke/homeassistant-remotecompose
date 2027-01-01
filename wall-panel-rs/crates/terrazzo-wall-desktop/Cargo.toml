@@ -13,8 +13,9 @@ publish = false
 
 [dependencies]
 terrazzo-wall-client = { path = "../terrazzo-wall-client" }
+terrazzo-wall-frames = { path = "../terrazzo-wall-frames" }
 terrazzo-wall-home = { path = "../terrazzo-wall-home" }
-terrazzo-wall-panel = { path = "../terrazzo-wall-panel", features = ["fonts-1.5x", "fonts-1.5x-text-2x", "fonts-2x"] }
+terrazzo-wall-panel = { path = "../terrazzo-wall-panel", features = ["fonts-any"] }
 terrazzo-wall-sample = { path = "../terrazzo-wall-sample" }
 rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "77777eac0c7c96083a552da470df46d10705d80d" }
 rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "77777eac0c7c96083a552da470df46d10705d80d" }

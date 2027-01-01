@@ -123,15 +123,20 @@ impl<F: Fonts> PanelFonts<F> {
         Self::for_scale(plain, 1.0, 1.0)
     }
 
-    /// For a panel that draws at a scale, with text larger still by a font scale: with the pack for the closest that this is built for.
+    /// For a panel that draws at a scale, with text larger still by a font scale: with the pack for the
+    /// closest that this is built for, or with all of them for a panel whose size can be chosen.
     pub fn for_scale(plain: F, scale: f32, font_scale: f32) -> Self {
         let off =
             |of: f32, font: f32| (of * font - scale * font_scale).abs() + 0.1 * (of - scale).abs();
         let roboto = ROBOTO
             .iter()
             .min_by(|a, b| off(a.0, a.1).total_cmp(&off(b.0, b.1)));
+        let is_one_of = |pack: &&(f32, f32, &'static [u8])| {
+            cfg!(feature = "fonts-any") || roboto.is_some_and(|one| core::ptr::eq(one, *pack))
+        };
+        let roboto = ROBOTO.iter().filter(is_one_of);
         let roboto = roboto.map(|&(_, _, pack)| (Face::Sans, pack));
-        let packs = roboto.into_iter().chain(PACKS.iter().copied());
+        let packs = roboto.chain(PACKS.iter().copied());
         let styles = packs.flat_map(|(face, pack)| {
             let count = pack.len().min(usize::from(number(pack, 0).unwrap_or(0)));
             let style = move |i: usize| {
