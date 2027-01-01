@@ -3,6 +3,7 @@ package ee.schimke.ha.rc.components
 import androidx.compose.ui.graphics.Color
 import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.rccreation.compose.state.rs
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -22,6 +23,12 @@ val HistoryGraphLayoutTest by testSuite {
     val partly = data(row("a"), row("b", 1f, 2f, 3f), row("c"))
     assertFalse(partly.allSeriesEmpty)
     assertTrue(partly.rows.single { it.hasLine }.name == "b")
+  }
+
+  test("a row with only a state bar is not empty") {
+    val bar = row("a").copy(stateRuns = listOf(HaStateRun(0f, Color.Red)))
+    assertFalse(data(bar, row("b")).allSeriesEmpty)
+    assertEquals(MAX_STATE_RUNS, paddedStateRuns(bar.stateRuns).size)
   }
 
   test("only the history graph card opts into the single empty state") {

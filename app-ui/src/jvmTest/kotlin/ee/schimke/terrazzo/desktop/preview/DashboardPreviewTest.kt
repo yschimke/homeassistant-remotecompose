@@ -11,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
 
 val DashboardPreviewTest by testSuite {
@@ -262,6 +263,45 @@ val DashboardPreviewTest by testSuite {
         }
         assertEquals(listOf("tile"), edited.paths.keys.map { it.type })
         assertEquals("21.4567", edited.snapshot.states.getValue("sensor.hall").state)
+      }
+
+      test("a text state's history is a bar, heating in red") {
+        val data =
+          """{"now": "2026-06-01T12:00:00+00:00", "temperature_unit": "°C",
+        "dashboard": {"views": [{"cards": [
+          {"type": "history-graph", "title": "Boiler and temperatures", "hours_to_show": 48,
+           "entities": ["select.boiler", "sensor.hall"]}]}]},
+        "entities": [
+          {"entity_id": "select.boiler", "state": "Heating", "attributes": {"friendly_name": "Boiler",
+           "options": ["Idle", "Pump only", "Heating", "Off"]}},
+          {"entity_id": "sensor.hall", "state": "21", "attributes": {"friendly_name": "Downstairs",
+           "unit_of_measurement": "°C"}}],
+        "history": {
+          "select.boiler": [["2026-05-30T20:00:00+00:00", "Idle"],
+            ["2026-05-31T00:00:00+00:00", "Heating"], ["2026-05-31T09:00:00+00:00", "Pump only"],
+            ["2026-05-31T12:00:00+00:00", "Off"], ["2026-06-01T00:00:00+00:00", "Heating"]],
+          "sensor.hall": [["2026-05-31T00:00:00+00:00", "19"], ["2026-05-31T12:00:00+00:00", "22"],
+            ["2026-06-01T09:00:00+00:00", "20"]]}}"""
+        val out = folder.resolve("bar")
+        val linked = file("bar.json", data).path
+        val page = runBlocking {
+          drawPreview(parsePreviewOptions(listOf("--from", linked, "--out", out.path)), out)
+        }
+          .views
+          .single()
+          .pages
+          .first()
+        val image = Bitmap.makeFromImage(Image.makeFromEncoded(out.resolve(page).readBytes()))
+
+        fun columns(color: Int) =
+          (0 until image.width).filter { x ->
+            (0 until image.height).any { y -> image.getColor(x, y) == color }
+          }
+        val red = columns(0xFFF44336.toInt())
+        val yellow = columns(0xFFF4BD4A.toInt())
+        // 9 of 48 hours and the last 12, then 3 hours pumping: true to time, in order.
+        assertEquals(3 / 21f, yellow.size / red.size.toFloat(), 0.02f)
+        assertTrue(red.first() < yellow.first() && yellow.last() < red.last())
       }
 
       test("says what is wrong with the options") {

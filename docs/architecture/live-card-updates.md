@@ -307,7 +307,9 @@ Any rebuild still has to look seamless, so:
 
 - History sparkline points are live only on the design path: a sensor or
   history-graph card played from its design binds `<slot>.numeric.<i>`,
-  `<slot>.series_min` and `<slot>.series_span` (`SeriesDesign`). A card
+  `<slot>.series_min` and `<slot>.series_span` (`SeriesDesign`), and a text
+  state's bar its runs (`StateHistory`). A bar's window ends at "now" as of the
+  last push, so between updates it stands still. A card
   outside its design's config keys (`TEMPLATE_CONFIG_KEYS`; layout keys such as
   `grid_options` never count, `framedDesignProperties`) still bakes its points
   and re-encodes on `dataSignature`.

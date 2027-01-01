@@ -139,7 +139,10 @@ Deliberate spike limits, each owned by a milestone below:
   Sparklines (sensor, history-graph) always draw `SPARKLINE_SAMPLES` resampled points, so the
   history length is never structure: the samples are `<slot>.numeric.<i>`, the y-range
   `<slot>.series_min` / `series_span`, a history graph's per-row summary `<slot>.summary`, and
-  the only property the data decides is whether a row has a line at all (`has_data`).
+  the only property the data decides is whether a row has a line at all (`has_data`). A history
+  graph's row of text states (`has_data` 2) draws a bar instead (`StateHistory`): always
+  `MAX_STATE_RUNS` runs, `<slot>.run_start.<i>` and `<slot>.run_color.<i>.r` / `.g` / `.b` / `.a`,
+  the unused ones without width.
   The arc dials (thermostat, humidifier) already read `value_fraction`, `target_fraction` and
   their label attributes as bindings; the client now pushes them, a state-picked accent is an
   index into the card's own palette (`<slot>.accent_index`, selected in-document), and a

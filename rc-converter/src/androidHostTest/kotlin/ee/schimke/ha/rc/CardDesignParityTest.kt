@@ -761,6 +761,35 @@ internal class CardDesignParityTestContent :
           )
         }
 
+        /**
+         * A text state's bar under a number's line, the bar's window ending at the pinned clock.
+         */
+        test("history graph with a state bar") {
+          assertParity(
+            "history-graph-state-bar",
+            card("history-graph") {
+              putJsonArray("entities") {
+                add("sensor.boiler")
+                add("sensor.temp")
+              }
+            },
+            listOf(entity("sensor.boiler", "Idle", "friendly_name" to "Boiler"), listStates[1]),
+            dark = false,
+            history =
+              mapOf(
+                "sensor.boiler" to
+                  listOf("Idle", "Heating", "Pump only", "Idle").mapIndexed { i, state ->
+                    ee.schimke.ha.model.HistoryPoint(
+                      kotlin.time.Instant.fromEpochSeconds(i * 5 * 3600L),
+                      state,
+                    )
+                  },
+                "sensor.temp" to series(19, 21, 20),
+              ),
+            clock = FixedHaClock(kotlin.time.Instant.fromEpochSeconds(24 * 3600L)),
+          )
+        }
+
         test("statistic with unit and period") {
           assertParity(
             "statistic",

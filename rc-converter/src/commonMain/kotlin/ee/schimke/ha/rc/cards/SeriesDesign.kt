@@ -12,6 +12,9 @@ import kotlin.time.Instant
  * history-graph). A sparkline always draws `SPARKLINE_SAMPLES` samples, so the only structure its
  * data decides is whether there is a line at all ([HAS_DATA]); the samples and the y-range are
  * bindings under the slot: `<slot>.numeric.<i>`, `<slot>.series_min`, `<slot>.series_span`.
+ *
+ * A history graph's text states are a bar instead ([StateHistory]), bound as `<slot>.run_start.<i>`
+ * and `<slot>.run_color.<i>.r` / `.g` / `.b` / `.a`.
  */
 internal object SeriesDesign {
   const val HAS_DATA = "has_data"

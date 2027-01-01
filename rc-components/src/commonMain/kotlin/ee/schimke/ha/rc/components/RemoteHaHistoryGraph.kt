@@ -54,6 +54,8 @@ import ee.schimke.composeai.rccreation.compose.text.RemoteTextOverflow
  * the sensor card and the statistics-graph line mode keep the compact [SPARKLINE_HEIGHT_DP] under
  * their larger value.
  *
+ * A row whose states are words draws a bar of them instead, one colour per state ([StateBar]).
+ *
  * Sparkline is captured from numeric `HistoryPoint`s. Each sample is bound to
  * `<entityId>.numeric.<index>`, so a host can push a sliding window of values without re-encoding
  * the document. The y-axis range is captured from the initial values; samples that drift well
@@ -206,7 +208,7 @@ fun RemoteHaHistoryGraphIdentity(
   plotHeightDp: Int = SPARKLINE_HEIGHT_DP,
 ) {
   val theme = haTheme()
-  val row = if (data.allSeriesEmpty) null else data.rows.firstOrNull { it.hasLine }
+  val row = if (data.allSeriesEmpty) null else data.rows.firstOrNull { it.hasGraph }
   RemoteBox(
     modifier =
       modifier
@@ -242,9 +244,7 @@ fun RemoteHaHistoryGraphIdentity(
             maxLines = 1,
             overflow = RemoteTextOverflow.Ellipsis,
           )
-        if (row.points.size >= 2) {
-          Sparkline(row.entityId, row.points, row.accent, theme, plotHeightDp)
-        }
+        RowGraph(row, theme, plotHeightDp)
       } else {
         // The cell's height is fixed and small: a short caption, like the tile's compact name +
         // value, never a wrapped sentence.
@@ -366,8 +366,41 @@ private fun Row(row: HaHistoryGraphRow, theme: RemoteHaTheme, plotHeightDp: Int)
     )
   }
   // An empty row stays one line, its name and "no data": no second stub line under it.
-  if (row.hasLine) Sparkline(row.entityId, row.points, row.accent, theme, plotHeightDp)
+  RowGraph(row, theme, plotHeightDp)
 }
+
+/** [row]'s line, or the bar of its states when it has no numbers; nothing for an empty row. */
+@Composable
+private fun RowGraph(row: HaHistoryGraphRow, theme: RemoteHaTheme, plotHeightDp: Int) {
+  if (row.hasLine) Sparkline(row.entityId, row.points, row.accent, theme, plotHeightDp)
+  else if (row.stateRuns.isNotEmpty()) StateBar(row.entityId, row.stateRuns, theme)
+}
+
+/**
+ * A text state's history as one bar of coloured runs across the window; a thin line shows where
+ * there is no history, so it never reads as a grey state. Always [MAX_STATE_RUNS] runs, each a
+ * start (`<entityId>.run_start.<i>`) and a colour (`<entityId>.run_color.<i>`), so how often the
+ * state changed is never part of the document's structure. A run ends where the next one starts,
+ * the last at the window's end.
+ */
+@Composable
+private fun StateBar(entityId: String?, runs: List<HaStateRun>, theme: RemoteHaTheme) {
+  val padded = paddedStateRuns(runs)
+  val starts = padded.mapIndexed { i, run -> entityFloat(entityId, "run_start.$i", run.start) }
+  val colors = padded.mapIndexed { i, run -> entityColor(entityId, "run_color.$i", run.color) }
+  val track = theme.divider
+  RemoteCanvas(modifier = RemoteModifier.fillMaxWidth().height(STATE_BAR_HEIGHT_DP.rdp)) {
+    fillRect(track, 0f.rf, height * 0.44f, width, height * 0.12f)
+    starts.forEachIndexed { i, start ->
+      val end = starts.getOrNull(i + 1) ?: 1f.rf
+      fillRect(colors[i], width * start, 0f.rf, width * (end - start), height)
+    }
+  }
+}
+
+/** [runs] filled up to [MAX_STATE_RUNS] with runs that start, and so end, at the window's end. */
+fun paddedStateRuns(runs: List<HaStateRun>): List<HaStateRun> =
+  List(MAX_STATE_RUNS) { i -> runs.getOrNull(i) ?: HaStateRun(1f, Color.Transparent) }
 
 @Composable
 private fun Sparkline(
@@ -395,6 +428,9 @@ private fun Sparkline(
     with(charts) { sparkline(look, grammar, bound, minRf, spanRf) }
   }
 }
+
+/** A state bar's height: it has no scale to read, so a taller plot would say no more. */
+const val STATE_BAR_HEIGHT_DP: Int = 16
 
 /** A sparkline row's compact trace height: the sensor card, statistics graph and identity tier. */
 const val SPARKLINE_HEIGHT_DP: Int = 28
