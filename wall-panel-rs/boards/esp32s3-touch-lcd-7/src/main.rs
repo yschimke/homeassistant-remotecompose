@@ -82,7 +82,7 @@ use esp_hal::efuse;
 use esp_hal::system::Stack;
 use esp_hal::timer::timg::TimerGroup;
 use esp_rtos::embassy::Executor;
-use esp32s3_touch_lcd_7::panel::{HEIGHT, WIDTH};
+use esp32s3_touch_lcd_7::panel::{HEIGHT, WIDTH, give_way};
 use esp32s3_touch_lcd_7::panel_pins;
 use static_cell::{ConstStaticCell, StaticCell};
 use terrazzo_wall_client::{Config, Identity};
@@ -202,6 +202,8 @@ async fn main(spawner: Spawner) {
 
     if mode == Mode::Normal {
         touches::start(peripherals.FROM_CPU_INTR3);
+        // The second core keeps the screen going, and needs PSRAM to itself when that falls behind.
+        give_way(peripherals.FROM_CPU_INTR2);
     }
     if mode == Mode::Normal
         && let Ok(keep) = keep::write(life)
