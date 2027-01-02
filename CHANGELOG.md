@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.24.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.23.0...v1.24.0) (2027-01-02)
+
+
+### Features
+
+* open every card's details on a tap, its series together ([#2269](https://github.com/yschimke/homeassistant-remotecompose/issues/2269)) ([22adbc7](https://github.com/yschimke/homeassistant-remotecompose/commit/22adbc74789058cf27509a1dbcea21401627da0e))
+* **wall:** choose the best way to share a view out over a panel's screens ([#2272](https://github.com/yschimke/homeassistant-remotecompose/issues/2272)) ([304a39a](https://github.com/yschimke/homeassistant-remotecompose/commit/304a39a2fb58b5b130c0a7111b5bad670cb7290a))
+* **wall:** estimate how fast other chips would draw the panel ([#2268](https://github.com/yschimke/homeassistant-remotecompose/issues/2268)) ([8295353](https://github.com/yschimke/homeassistant-remotecompose/commit/82953531bfe9db83021d7e7899bf0dafb5753f2f))
+* **wall:** have the pages follow the finger that swipes ([#2273](https://github.com/yschimke/homeassistant-remotecompose/issues/2273)) ([ec72a27](https://github.com/yschimke/homeassistant-remotecompose/commit/ec72a277fff1564332e2ad4eadd65bd3306a0084))
+* **wall:** have the simulator's data cache fetch ahead ([#2265](https://github.com/yschimke/homeassistant-remotecompose/issues/2265)) ([b5e34a0](https://github.com/yschimke/homeassistant-remotecompose/commit/b5e34a06b334bbe0571c5ec28ea4a5778b8b8455))
+* **wall:** see a wall panel's screen and set it up from its device page and its own screen ([#2271](https://github.com/yschimke/homeassistant-remotecompose/issues/2271)) ([f8a5878](https://github.com/yschimke/homeassistant-remotecompose/commit/f8a5878b82023c8d2b3b8dab0981650d19c6a0e0))
+* **wall:** switch dashboards from the panel's bar ([#2275](https://github.com/yschimke/homeassistant-remotecompose/issues/2275)) ([3c5c2cb](https://github.com/yschimke/homeassistant-remotecompose/commit/3c5c2cb25e56ecbd660b5ed50d8e97d5cd5fd864))
+
+
+### Bug Fixes
+
+* **wall:** a grid takes the rows it is drawn with, and headings stay ([#2274](https://github.com/yschimke/homeassistant-remotecompose/issues/2274)) ([d54762f](https://github.com/yschimke/homeassistant-remotecompose/commit/d54762fbe6f870e8f5ee339f3fb7b5ca270cb9cd))
+* **wall:** keep the picture in place while the panel's memory is busy ([#2264](https://github.com/yschimke/homeassistant-remotecompose/issues/2264)) ([4a7a48f](https://github.com/yschimke/homeassistant-remotecompose/commit/4a7a48f2e5834e91e6a4ad3642a967308e831674))
+
+
+### Performance Improvements
+
+* **wall:** fetch the display's next rows ahead while the panel draws ([#2267](https://github.com/yschimke/homeassistant-remotecompose/issues/2267)) ([d246b53](https://github.com/yschimke/homeassistant-remotecompose/commit/d246b5399815105609f32aaf001004dc20cc2752))
+* **wall:** keep the page that was just left ready to turn back to ([#2277](https://github.com/yschimke/homeassistant-remotecompose/issues/2277)) ([0ffbfcb](https://github.com/yschimke/homeassistant-remotecompose/commit/0ffbfcb109a118aaa93c05f44a89d14249bbed2c))
+* **wall:** show and hide the bar without drawing the page again ([#2276](https://github.com/yschimke/homeassistant-remotecompose/issues/2276)) ([1c551ca](https://github.com/yschimke/homeassistant-remotecompose/commit/1c551ca104dafd307a747374c05569b7f711d4b0))
+
 ## [1.23.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.22.0...v1.23.0) (2027-01-01)
 
 
