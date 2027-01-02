@@ -1908,7 +1908,7 @@ index 90a2149..258f8ad 100644
  system_ss.add(when: 'CONFIG_LASIPS2', if_true: files('lasips2.c'))
 +system_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('gt911.c'))
 diff --git a/hw/misc/esp32s3_cache.c b/hw/misc/esp32s3_cache.c
-index ef75966..bf74d1d 100644
+index ef75966..b39645c 100644
 --- a/hw/misc/esp32s3_cache.c
 +++ b/hw/misc/esp32s3_cache.c
 @@ -16,6 +16,8 @@
@@ -1987,7 +1987,7 @@ index ef75966..bf74d1d 100644
              break;
          case A_EXTMEM_ICACHE_CTRL1:
              r = s->icache_enable;
-@@ -221,16 +260,33 @@ static void esp32s3_cache_write(void *opaque, hwaddr addr, uint64_t value,
+@@ -221,16 +260,39 @@ static void esp32s3_cache_write(void *opaque, hwaddr addr, uint64_t value,
          switch (addr) {
              case A_EXTMEM_DCACHE_CTRL:
                  s->dcache_enable = value & 1;
@@ -2018,10 +2018,16 @@ index ef75966..bf74d1d 100644
 +                s->regs[index] = value;
 +                break;
 +            }
++            case A_EXTMEM_DCACHE_PRELOAD_CTRL:
++                if (value & R_EXTMEM_DCACHE_PRELOAD_CTRL_PRELOAD_ENA_MASK) {
++                    xt_cache_preload(s->regs[index + 1], s->regs[index + 2]);
++                }
++                s->regs[index] = value;
++                break;
              case A_EXTMEM_ICACHE_FREEZE:
                  if (value & R_EXTMEM_ICACHE_FREEZE_ICACHE_FREEZE_ENA_MASK) {
                      /* Enable freeze, set DONE bit */
-@@ -296,6 +352,16 @@ static void esp32s3_cache_realize(DeviceState *dev, Error **errp)
+@@ -296,6 +358,16 @@ static void esp32s3_cache_realize(DeviceState *dev, Error **errp)
      esp32s3_cache_reset_hold(OBJECT(dev), RESET_TYPE_COLD);
      ESP32S3CacheState *s = ESP32S3_CACHE(dev);
  
@@ -2106,7 +2112,7 @@ index 5866207..dfc5521 100644
      select UNIMP
      select OPENCORES_ETH
 diff --git a/hw/xtensa/esp32s3.c b/hw/xtensa/esp32s3.c
-index 29d8f9f..d6fd6dc 100644
+index 29d8f9f..724d84c 100644
 --- a/hw/xtensa/esp32s3.c
 +++ b/hw/xtensa/esp32s3.c
 @@ -71,6 +71,12 @@
@@ -2250,7 +2256,7 @@ index 29d8f9f..d6fd6dc 100644
  static const MemoryRegionOps esp32s3_io_ops = {
      .read =  esp32s3_io_read,
      .write = esp32s3_io_write,
-@@ -741,6 +799,105 @@ static void esp32s3_soc_add_unimp_device(MemoryRegion *dest, const char* name, h
+@@ -741,6 +799,108 @@ static void esp32s3_soc_add_unimp_device(MemoryRegion *dest, const char* name, h
      g_free(name_apb);
  }
  
@@ -2344,6 +2350,9 @@ index 29d8f9f..d6fd6dc 100644
 +
 +        monitor_printf(mon, "%s: %" PRIu64 " lines read, %" PRIu64 " written back\n", names[i],
 +                       stats.misses, stats.write_backs);
++        if (stats.preloads) {
++            monitor_printf(mon, "%s: %" PRIu64 " lines read ahead\n", names[i], stats.preloads);
++        }
 +    }
 +    if (xt_flash_reads_while_busy()) {
 +        monitor_printf(mon, "flash: read %" PRIu64 " times while it was busy\n",
@@ -2356,7 +2365,7 @@ index 29d8f9f..d6fd6dc 100644
  static void esp32s3_machine_init(MachineState *machine)
  {
      DriveInfo *dinfo = drive_get(IF_MTD, 0, 0);
-@@ -758,12 +915,10 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -758,12 +918,10 @@ static void esp32s3_machine_init(MachineState *machine)
      object_initialize_child(OBJECT(ms), "soc", &ms->esp32s3, TYPE_ESP32S3_SOC);
      Esp32s3SocState *ss = ESP32S3_SOC(&ms->esp32s3);
  
@@ -2371,7 +2380,7 @@ index 29d8f9f..d6fd6dc 100644
  
  
      memory_region_init_io(&ss->iomem, OBJECT(&ss->cpu[0]), &esp32s3_io_ops,
-@@ -833,6 +988,8 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -833,6 +991,8 @@ static void esp32s3_machine_init(MachineState *machine)
          sysbus_realize(SYS_BUS_DEVICE(&ss->spi1), &error_fatal);
          MemoryRegion *mr = sysbus_mmio_get_region(SYS_BUS_DEVICE(&ss->spi1), 0);
          memory_region_add_subregion_overlap(sys_mem, DR_REG_SPI1_BASE, mr, 0);
@@ -2380,7 +2389,7 @@ index 29d8f9f..d6fd6dc 100644
          if (blk) {
              esp32s3_init_spi_flash(ss, blk);
          }
-@@ -850,6 +1007,8 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -850,6 +1010,8 @@ static void esp32s3_machine_init(MachineState *machine)
              ss->cache.psram = ss->psram;
          }
          ss->cache.xts_aes = &ss->xts_aes;
@@ -2389,7 +2398,7 @@ index 29d8f9f..d6fd6dc 100644
          sysbus_realize(SYS_BUS_DEVICE(&ss->cache), &error_fatal);
          MemoryRegion *mr = sysbus_mmio_get_region(SYS_BUS_DEVICE(&ss->cache), 0);
          memory_region_add_subregion_overlap(sys_mem, DR_REG_EXTMEM_BASE, mr, 0);
-@@ -950,7 +1109,8 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -950,7 +1112,8 @@ static void esp32s3_machine_init(MachineState *machine)
          MemoryRegion *dma_dcache = g_new(MemoryRegion, 1);
  
          memory_region_init(dma_view, OBJECT(ss), "esp32s3.gdma-view", UINT64_MAX);
@@ -2399,7 +2408,7 @@ index 29d8f9f..d6fd6dc 100644
                                   memmap[ESP32S3_MEMREGION_DRAM].size);
          memory_region_add_subregion(dma_view, memmap[ESP32S3_MEMREGION_DRAM].base, dma_dram);
          memory_region_init_alias(dma_dcache, OBJECT(ss), "esp32s3.gdma-dcache", &ss->cache.dcache, 0,
-@@ -970,6 +1130,8 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -970,6 +1133,8 @@ static void esp32s3_machine_init(MachineState *machine)
          }
     }
  
@@ -2408,7 +2417,7 @@ index 29d8f9f..d6fd6dc 100644
      /* GP-SPI2 and GP-SPI3 */
      {
          struct {
-@@ -1083,7 +1245,7 @@ static void esp32s3_machine_init(MachineState *machine)
+@@ -1083,7 +1248,7 @@ static void esp32s3_machine_init(MachineState *machine)
      /* RGB display realization */
      {
          /* Give the internal RAM memory region to the display */
@@ -2932,10 +2941,10 @@ index dd9359f..fe7fc7c 100644
  #endif
 diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
 new file mode 100644
-index 0000000..93dff56
+index 0000000..93a952a
 --- /dev/null
 +++ b/target/xtensa/timing.c
-@@ -0,0 +1,712 @@
+@@ -0,0 +1,784 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -3007,7 +3016,7 @@ index 0000000..93dff56
 +        PARAM(code_policy), PARAM(data_policy), PARAM(code_cache_kb), PARAM(code_cache_ways),
 +        PARAM(data_cache_kb), PARAM(data_cache_ways), PARAM(copies_before_loss), PARAM(copies_lost),
 +        PARAM(copies_unmarked), PARAM(copy_us), PARAM(erase_us), PARAM(program_us),
-+        PARAM(picture_late_us),
++        PARAM(picture_late_us), PARAM(preload_rest),
 +    };
 +#undef PARAM
 +    const char *given = g_getenv("ESP32_TIMING");
@@ -3204,6 +3213,19 @@ index 0000000..93dff56
 +    }
 +}
 +
++/*
++ * What the data cache has been told to fetch ahead. It does that a line at a time beside the CPU, and
++ * shares the bus with it. How they take turns is a guess: `preload_rest` is what it leaves between two.
++ */
++static struct {
++    uint32_t tag;
++    uint32_t left;
++    /* When it wants the bus next, and when the line it has asked for last is there. */
++    int64_t next;
++    int64_t done;
++    uint32_t loading;
++} preload = { .loading = NO_TAG };
++
 +static uint32_t find(Cache *c, uint32_t tag)
 +{
 +    uint32_t first = (tag % c->sets) * c->ways;
@@ -3290,6 +3312,53 @@ index 0000000..93dff56
 +    }
 +}
 +
++static void preload_until(int64_t now)
++{
++    Cache *c = &caches[XT_DCACHE];
++
++    while (preload.left && preload.next <= now) {
++        uint32_t tag = preload.tag++;
++        uint32_t line;
++        bool writes_back;
++
++        preload.left--;
++        if (find(c, tag) != NO_TAG) {
++            preload.next++;
++            continue;
++        }
++        line = oldest(c, tag);
++        writes_back = c->tag[line] != NO_TAG && c->is_dirty[line];
++        if (c->tag[line] == c->last_tag) {
++            c->last_tag = NO_TAG;
++        }
++        preload.done = take_bus(preload.next, psram_time(1u << c->line_bits, false));
++        preload.next = preload.done + xt_timing.preload_rest;
++        if (writes_back) {
++            preload.next = take_bus(preload.done, psram_time(1u << c->line_bits, true)) +
++                           xt_timing.preload_rest;
++            c->stats.write_backs++;
++        }
++        preload.loading = tag;
++        c->tag[line] = tag;
++        c->used[line] = ++c->now;
++        c->is_dirty[line] = false;
++        c->stats.preloads++;
++    }
++}
++
++void xt_cache_preload(uint32_t offset, uint32_t size)
++{
++    Cache *c = &caches[XT_DCACHE];
++
++    if (!c->sets || !current_cpu || !icount_cycles || !size) {
++        return;
++    }
++    offset &= WINDOW_MASK;
++    preload.tag = offset >> c->line_bits;
++    preload.left = ((offset + size - 1) >> c->line_bits) - preload.tag + 1;
++    preload.next = icount_cpu_ticks(current_cpu);
++}
++
 +static void touch(CPUState *cs, XtCacheKind kind, uint32_t offset, bool is_write)
 +{
 +    Cache *c = &caches[kind];
@@ -3300,6 +3369,18 @@ index 0000000..93dff56
 +
 +    if (unlikely(flash_busy_until)) {
 +        check_flash(cs, kind, offset);
++    }
++    if (unlikely(preload.left)) {
++        preload_until(icount_cpu_ticks(cs));
++    }
++    if (kind == XT_DCACHE && unlikely(tag == preload.loading)) {
++        now = icount_cpu_ticks(cs);
++        preload.loading = NO_TAG;
++        if (preload.done > now) {
++            c->stats.wait += preload.done - now;
++            cpu_env(cs)->data_wait += preload.done - now;
++            stall(cs, preload.done - now);
++        }
 +    }
 +    if (likely(tag == c->last_tag)) {
 +        c->is_dirty[c->last] |= is_write;
@@ -3650,10 +3731,10 @@ index 0000000..93dff56
 +}
 diff --git a/target/xtensa/timing.h b/target/xtensa/timing.h
 new file mode 100644
-index 0000000..8915bfc
+index 0000000..24b0dbc
 --- /dev/null
 +++ b/target/xtensa/timing.h
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,149 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -3719,6 +3800,8 @@ index 0000000..8915bfc
 +     * and from its VSYNC interrupt alike. Sooner if it is negative, as an int32_t.
 +     */
 +    uint32_t picture_late_us;
++    /* What the data cache leaves of the bus between two lines that it fetches ahead. */
++    uint32_t preload_rest;
 +} XtTimingParams;
 +
 +typedef enum {
@@ -3735,6 +3818,7 @@ index 0000000..8915bfc
 +    uint64_t hits;
 +    uint64_t misses;
 +    uint64_t write_backs;
++    uint64_t preloads;
 +    uint64_t wait;
 +} XtCacheStats;
 +
@@ -3789,6 +3873,8 @@ index 0000000..8915bfc
 +/* Whether the copy that is about to start is one that never ends. */
 +bool xt_dma_loses_copy(void);
 +
++/* The data cache is to fetch a range ahead. */
++void xt_cache_preload(uint32_t offset, uint32_t size);
 +XtCacheStats xt_cache_stats(XtCacheKind kind);
 +
 +/* The flash has begun to erase or to write. */
