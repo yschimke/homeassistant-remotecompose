@@ -199,7 +199,12 @@ test('an administrator chooses what a panel shows, and watches it', async () => 
     await post(frame({number: 11, over: 10, rows: [[2, [3]]]}));
     const shot = await look;
     assert.equal(shot.status, 200);
-    assert.deepEqual(size(Buffer.from(await shot.arrayBuffer()).toString('base64')), [WIDTH, HEIGHT]);
+    const seen = Buffer.from(await shot.arrayBuffer());
+    assert.deepEqual(size(seen.toString('base64')), [WIDTH, HEIGHT]);
+    // A panel that starts again counts its frames from 1, so a number can come back with another picture.
+    await post(frame({number: 11, rows: [[0, [4, 5, 6]]]}));
+    const next = await fetch(`${base}/api/camera_proxy/${entity('screen')}`, {headers: auth});
+    assert.notDeepEqual(Buffer.from(await next.arrayBuffer()), seen);
 
     // Its settings are entities, and a dashboard of them that it can show.
     const settings = `terrazzo-panel-settings.${id}`;

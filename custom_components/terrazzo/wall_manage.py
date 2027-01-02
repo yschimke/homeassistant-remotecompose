@@ -46,8 +46,8 @@ class Watched:
         self.cancel = None
         # Set with each frame that arrives.
         self.arrived = asyncio.Event()
-        # The whole screen as a PNG, and the number of the frame it is from.
-        self.png = (0, None)
+        # The whole screen as a PNG, until the next frame.
+        self.png = None
         self.cancel_look = None
 
     @callback
@@ -79,6 +79,7 @@ class Watched:
         """Takes a frame from the panel and hands it on. Raises BadFrame or OtherBase."""
         async with self.lock:
             spans = await self.hass.async_add_executor_job(self.glass.take, body)
+            self.png = None
             picture = await self.picture(wall_frames.span_of(spans))
             for send in list(self.watchers):
                 send(picture)
@@ -107,12 +108,11 @@ class Watched:
 
     async def _png(self):
         glass = self.glass
-        if self.png[0] != glass.number:
-            png = await self.hass.async_add_executor_job(
+        if self.png is None:
+            self.png = await self.hass.async_add_executor_job(
                 wall_frames.png, glass.rows(0, glass.height), glass.width, glass.height
             )
-            self.png = (glass.number, png)
-        return self.png[1]
+        return self.png
 
     @callback
     def looked(self):
