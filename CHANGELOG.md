@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.25.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.24.0...v1.25.0) (2027-01-02)
+
+
+### Features
+
+* **wall:** open a panel's Wall panels page from its device in Home Assistant ([#2278](https://github.com/yschimke/homeassistant-remotecompose/issues/2278)) ([e99e43d](https://github.com/yschimke/homeassistant-remotecompose/commit/e99e43db34d1faa5b921f84eeb3299b15a132e16))
+
+
+### Bug Fixes
+
+* **wall:** leave the radio more memory while a page is built ([#2282](https://github.com/yschimke/homeassistant-remotecompose/issues/2282)) ([cdc6488](https://github.com/yschimke/homeassistant-remotecompose/commit/cdc6488fd8742de5996ef084382e7ab39dfaa867))
+* **wall:** never take a finger that slid away and came back as a press ([#2280](https://github.com/yschimke/homeassistant-remotecompose/issues/2280)) ([111b86a](https://github.com/yschimke/homeassistant-remotecompose/commit/111b86a2e72aabcb204b7be7725b9ea9c4ba9a72))
+
+
+### Performance Improvements
+
+* **wall:** measure only what changed when a page is laid out again ([#2279](https://github.com/yschimke/homeassistant-remotecompose/issues/2279)) ([5bf33cd](https://github.com/yschimke/homeassistant-remotecompose/commit/5bf33cd59669b3e3988a53db39ce08e649200870))
+
 ## [1.24.0](https://github.com/yschimke/homeassistant-remotecompose/compare/v1.23.0...v1.24.0) (2027-01-02)
 
 
