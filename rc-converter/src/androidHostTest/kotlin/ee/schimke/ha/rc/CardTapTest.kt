@@ -97,6 +97,17 @@ val CardTapTest by testSuite {
     assertEquals(listOf("sensor.boiler"), details.entityIds)
   }
 
+  test("an entity filter in a stack adds only the rows it shows") {
+    val details =
+      shown(
+        """{"type":"vertical-stack","cards":[
+          {"type":"tile","entity":"climate.hall"},
+          {"type":"entity-filter","entities":["sensor.boiler","switch.pump"],
+           "state_filter":["Heating"]}]}""",
+      )
+    assertEquals(listOf("climate.hall", "sensor.boiler"), details.entityIds)
+  }
+
   test("a Remote Compose card shows its inner card's") {
     val details =
       shown(

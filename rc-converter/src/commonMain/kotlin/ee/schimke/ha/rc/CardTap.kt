@@ -3,9 +3,9 @@ package ee.schimke.ha.rc
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
-import ee.schimke.ha.model.cardVisible
 import ee.schimke.ha.model.displayName
 import ee.schimke.ha.model.primitiveOrNull
+import ee.schimke.ha.model.visibilityShows
 import ee.schimke.ha.rc.cards.bambuSeriesIds
 import ee.schimke.ha.rc.cards.shownCard
 import ee.schimke.ha.rc.components.HaAction
@@ -79,7 +79,7 @@ fun cardDetails(
 ): CardDetails? {
   val shown = CardDesignTemplates.designCard(card, snapshot, registry)
   val named = LinkedHashMap<String, String?>()
-  collectSeries(shown.raw, snapshot, named)
+  collectSeries(shown.raw, snapshot, registry, named)
   // An entity Home Assistant no longer has draws nothing, unless it is all the card has.
   val known = named.filterKeys { it in snapshot.states }.ifEmpty { named }
   if (known.isEmpty()) return null
@@ -98,30 +98,24 @@ fun cardDetails(
   return CardDetails(title, series, hours)
 }
 
-/** Where a card's config holds the entities it draws, and other cards. Its actions name others. */
-private val SERIES_KEYS = listOf("entities", "badges", "elements", "card", "cards")
+/** Where a card's config holds the entities it draws. Its actions name others. */
+private val PART_KEYS = listOf("entities", "badges", "elements")
+
+/** Where it holds other cards. */
+private val CARD_KEYS = listOf("card", "cards")
 
 private fun collectSeries(
   element: JsonElement,
   snapshot: HaSnapshot,
+  registry: CardRegistry,
   into: MutableMap<String, String?>,
-  inside: Boolean = false,
 ) {
   when (element) {
     is JsonPrimitive -> element.contentOrNull?.let { into.addEntity(it, null) }
-    is JsonArray -> element.forEach { collectSeries(it, snapshot, into, inside) }
+    is JsonArray -> element.forEach { collectSeries(it, snapshot, registry, into) }
     is JsonObject -> {
-      // The tapped card is on screen; one inside it may be hidden by its own `visibility`.
-      if (inside && !cardVisible(CardConfig(element.text("type").orEmpty(), element), snapshot)) {
-        return
-      }
-      if (element.text("type") == CardTypes.CONDITIONAL) {
-        // What it shows now: nothing while its conditions don't hold.
-        shownCard(CardConfig(CardTypes.CONDITIONAL, element), snapshot)?.let {
-          collectSeries(it.raw, snapshot, into)
-        }
-        return
-      }
+      // A conditional that is the tapped card, with nothing to show.
+      if (element.text("type") == CardTypes.CONDITIONAL) return
       element.text("entity")?.let { into.addEntity(it, element.text("name")) }
       // A printer's card names its device, not its entities.
       element.text("type")?.let { type ->
@@ -136,8 +130,23 @@ private fun collectSeries(
             .forEach { into.addEntity(it, null) }
         }
       }
-      SERIES_KEYS.forEach { key ->
-        element[key]?.let { collectSeries(it, snapshot, into, inside = true) }
+      PART_KEYS.forEach { key ->
+        val parts = element[key]
+        (parts as? JsonArray ?: listOfNotNull(parts))
+          .filter { visibilityShows((it as? JsonObject)?.get("visibility"), snapshot) }
+          .forEach { collectSeries(it, snapshot, registry, into) }
+      }
+      CARD_KEYS.forEach { key ->
+        val cards = element[key]
+        (cards as? JsonArray ?: listOfNotNull(cards)).filterIsInstance<JsonObject>().forEach { raw
+          ->
+          // What the card inside draws now: nothing while it is hidden, or another card (a
+          // conditional's, an entity filter's rows).
+          shownCard(CardConfig(raw.text("type") ?: return@forEach, raw), snapshot)?.let {
+            val drawn = CardDesignTemplates.designCard(it, snapshot, registry)
+            collectSeries(drawn.raw, snapshot, registry, into)
+          }
+        }
       }
     }
   }
