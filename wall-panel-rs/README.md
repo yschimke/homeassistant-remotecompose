@@ -76,6 +76,13 @@ Nothing on the screen is there only for this, unless you pin the bar: cards have
 
 - A touch counts from where and when it began, also while a page is being drawn, which can take over a
   second. A tap meant for the page before does nothing, while a swipe still turns the page.
+- The next page follows the finger that swipes, next to the one before, and settles once the finger is up.
+  One that has come back a bit, or has gone less than 60 dp, leaves the page as it was. That takes a page
+  that is drawn ahead, which is so within a few seconds after the last turn: otherwise the page turns once
+  the finger has gone 60 dp. A bar that stays doesn't move. Values wait until the pages are still.
+
+  ![Two pages side by side as a finger moves them, above a bar that stays](renders/swipe/held.png)
+
 - **A tap on nothing**, such as the space between cards or a card without an action, shows a bar for
   5 seconds. It has buttons for back (where there is a way back), the dashboards, with the view's name and
   which screen this is of how many, a pin, the card style, previous and next. Arrows at the sides show

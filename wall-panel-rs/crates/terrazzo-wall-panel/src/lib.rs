@@ -8,6 +8,9 @@
 //! held on. A tap on nothing shows where the panel is and can go, and what can be tapped. The bar of
 //! that can stay, with the document in the room above it.
 //!
+//! On a host that can show two frames side by side, the screens move with the finger that swipes: see
+//! [`WallPanel::slide`].
+//!
 //! What a finger taps is marked at once, in the frame on the glass: see [`WallPanel::mark`].
 //!
 //! A frame can take a second, and the finger doesn't wait for it. So that a swipe meanwhile isn't
@@ -67,7 +70,7 @@ use overlay::{BAR, Bar, Button, Overlay};
 use picker::{List, Picked, Picker};
 pub use pictures::DecodedPicture;
 use pictures::{Inside, Pictures, STEP_MS, Step as Decoding};
-use swipe::{Swipe, Touched};
+use swipe::{Place, Swipe, Touched};
 use touchable::{Takes, Touchable, is_in};
 pub use touches::{Seen, Touches};
 use values::Slots;
@@ -86,6 +89,18 @@ pub struct Frame {
     pub is_drawn: bool,
     /// When the document wants the next one, if nothing happens before.
     pub next: NextFrame,
+}
+
+/// Where the screen on the glass and one beside it are while a finger moves them, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slide {
+    /// It is the next one that comes in, from the right. Else the one before, from the left.
+    pub forward: bool,
+    /// How far the screen on the glass is from its place, and how much of the other one is there. 0:
+    /// all is as it was.
+    pub shift: u32,
+    /// How many rows from the top move. Below is the bar, which stays where it is.
+    pub rows: u32,
 }
 
 /// What a document asked its host for.
@@ -178,6 +193,10 @@ pub struct WallPanel<C> {
     /// `None` until the first design is here, and after one that doesn't load.
     playing: Option<Playing<C>>,
     swipe: Swipe,
+    /// The host can show two frames side by side.
+    can_slide: bool,
+    /// What it was told last, unless that is over.
+    slid: Option<Slide>,
     hold: Hold,
     marks: Marks<C>,
     /// The finger came down on what isn't there any more, or nobody knows where. It can only swipe.
@@ -260,6 +279,8 @@ impl<C: PanelColor> WallPanel<C> {
             client: WallClient::new(config),
             playing: None,
             swipe: Swipe::No,
+            can_slide: false,
+            slid: None,
             hold: Hold::No,
             marks: Marks::default(),
             is_late: false,
@@ -560,8 +581,62 @@ impl<C: PanelColor> WallPanel<C> {
         self.glass.shows(self.face(), at);
     }
 
+    /// Says that the host asks where the screens are with [`slide`](Self::slide).
+    pub fn set_slides(&mut self, can_slide: bool) {
+        self.can_slide = can_slide;
+    }
+
+    /// Where the screens are while a finger moves them, and until they have settled after that. The
+    /// host then shows the frame on the glass and the target of [`prepare`](Self::prepare) for that way
+    /// side by side, and neither draws nor shows anything else. `None`: it goes on as ever, which
+    /// includes the turn to the other screen.
+    ///
+    /// Only a screen that is ready moves. To others, the page turns once the finger has gone far enough.
+    pub fn slide(&mut self, time: Time) -> Option<Slide> {
+        let [width, _] = self.size_dp();
+        let place = self.swipe.slide(time.monotonic_ms, width);
+        let (forward, far) = match place {
+            Place::Aside { forward, far } => (forward, far),
+            Place::Turned { .. } => {
+                self.settled(place);
+                return None;
+            }
+            // Once more, for the host to end it.
+            Place::Still => (self.slid?.forward, 0.0),
+        };
+        let slide = Slide {
+            forward,
+            shift: ((far * self.scale) as u32).min(self.size.width),
+            rows: self.document_size().height,
+        };
+        self.slid = (place != Place::Still).then_some(slide);
+        self.client.screen_busy();
+        Some(slide)
+    }
+
+    /// Turns the page if that is what the screens have settled to.
+    fn settled(&mut self, place: Place) {
+        if let Place::Turned { forward } = place {
+            self.page(forward);
+        }
+    }
+
+    /// Whether the screen that way is drawn, and can be shown beside this one.
+    fn is_there(&self, forward: bool) -> bool {
+        let ahead = self.ahead.get(usize::from(forward));
+        let ahead = ahead
+            .and_then(Option::as_ref)
+            .filter(|ahead| ahead.playing.is_some() && ahead.line.is_some());
+        self.can_slide
+            && ahead.is_some_and(|ahead| {
+                let beside = self.client.beside(forward);
+                beside.is_some_and(|(sha, _)| sha == ahead.sha)
+            })
+    }
+
     /// Takes what the finger does now, in pixels.
     pub fn touch(&mut self, touch: TouchEvent) {
+        self.settle_for(touch);
         self.follow(touch, None, false);
     }
 
@@ -569,10 +644,19 @@ impl<C: PanelColor> WallPanel<C> {
     /// frame was drawn. A finger that came down before what is now in its place was on the glass can
     /// only swipe, and so can one that came down nobody knows where: that is `None`.
     pub fn touch_at(&mut self, touch: TouchEvent, at: Option<u64>) {
+        self.settle_for(touch);
         let [_, height] = self.size_dp();
         let y = touch.y / self.scale;
         let is_late = at.is_none_or(|at| self.glass.is_late(self.face(), y, height, at));
         self.follow(touch, at, is_late);
+    }
+
+    /// Another finger doesn't wait for the screens.
+    fn settle_for(&mut self, touch: TouchEvent) {
+        if touch.phase == TouchPhase::Down {
+            let place = self.swipe.settle();
+            self.settled(place);
+        }
     }
 
     fn follow(&mut self, touch: TouchEvent, at: Option<u64>, is_late: bool) {
@@ -615,6 +699,7 @@ impl<C: PanelColor> WallPanel<C> {
         if !can_only_swipe && !self.hold.follow(touch, at) {
             return;
         }
+        let is_there = [false, true].map(|forward| self.is_there(forward));
         let (playing, is_saved) = (&self.playing, self.client.is_saved());
         if touch.phase != TouchPhase::Down {
             self.marks.follow(touch);
@@ -636,8 +721,9 @@ impl<C: PanelColor> WallPanel<C> {
                 playing.touchable.follows_all || playing.takes(touch, |what| what != Takes::Tap)
             })
         };
-        match self.swipe.follow(touch, width, is_dragging) {
+        match self.swipe.follow(touch, width, is_dragging, is_there) {
             Touched::Kept => {}
+            Touched::Slides => self.marks.drop_finger(),
             Touched::Page { forward } => {
                 self.marks.drop_finger();
                 self.page(forward);
@@ -925,7 +1011,8 @@ impl<C: PanelColor> WallPanel<C> {
             target.clear(C::from_rgb8(0, 0, 0))?;
         }
         // The document knows nothing of these, so each frame it draws needs them again.
-        if target.any || (is_turned && self.overlay.has_bar()) {
+        let is_new = target.any;
+        if is_new || (is_turned && self.overlay.has_bar()) {
             if !self.overlay.has_bar() {
                 self.clear_below(&mut target)?;
             }
@@ -939,14 +1026,17 @@ impl<C: PanelColor> WallPanel<C> {
             }
             let (scale, font_scale) = (self.scale, self.font_scale);
             self.overlay.draw(scale, font_scale, &mut target, fonts)?;
-            let bar = if self.overlay.has_bar() { BAR } else { 0.0 };
-            draw_line(
-                self.status(),
-                [self.scale, self.font_scale],
-                bar,
-                &mut target,
-                fonts,
-            )?;
+            // One drawn ahead has the line, and may be on the glass already, beside the last one.
+            if is_new {
+                let bar = if self.overlay.has_bar() { BAR } else { 0.0 };
+                draw_line(
+                    self.status(),
+                    [self.scale, self.font_scale],
+                    bar,
+                    &mut target,
+                    fonts,
+                )?;
+            }
         }
         if target.any {
             let now = Some(time.monotonic_ms);
@@ -1096,6 +1186,9 @@ impl<C: PanelColor> WallPanel<C> {
             self.hold = Hold::No;
         }
         self.is_late = true;
+        // The next frame is shown in the place of both.
+        self.swipe.stop();
+        self.slid = None;
         self.documents = self.documents.wrapping_add(1);
         self.leave();
         self.is_stale = true;

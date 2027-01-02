@@ -18,8 +18,8 @@ terrazzo-wall-glitches = { path = "../terrazzo-wall-glitches" }
 terrazzo-wall-home = { path = "../terrazzo-wall-home" }
 terrazzo-wall-panel = { path = "../terrazzo-wall-panel", features = ["fonts-any"] }
 terrazzo-wall-sample = { path = "../terrazzo-wall-sample" }
-rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "68da16e58ffe6bc2230f80f33382b8a9d1939adc" }
-rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "68da16e58ffe6bc2230f80f33382b8a9d1939adc" }
+rc-player = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "85da9a3f4a432a47140bacf72ef46f02f2f57e20" }
+rc-device = { git = "https://gitlab.com/yschimke/remotecompose-rs", rev = "85da9a3f4a432a47140bacf72ef46f02f2f57e20" }
 embedded-graphics = { version = "0.8.2", default-features = false }
 png = "0.18.1"
 serde_json = "1"

@@ -3,9 +3,9 @@ use embedded_graphics::pixelcolor::Rgb565;
 use esp32s3_touch_lcd_7::board::Lcd7;
 use esp32s3_touch_lcd_7::panel::Frame;
 use rc_device::{Board as _, MonoFonts};
-use terrazzo_wall_panel::{PanelFonts, Prepared, WallPanel};
+use terrazzo_wall_panel::{PanelFonts, Prepared, Slide, WallPanel};
 
-use crate::memory;
+use crate::{log, memory};
 
 /// A frame for each way to page, once there has been need for one. Each takes 750 KB of PSRAM.
 #[derive(Default)]
@@ -35,6 +35,18 @@ impl Spares {
             }
         }
         false
+    }
+
+    /// Shows the frame on the glass and one of these side by side, from the next refresh on.
+    pub(crate) fn slide(&self, slide: Slide, board: &mut Lcd7) {
+        let [on, back] = &self.0;
+        let Some(spare) = (if slide.forward { on } else { back }) else {
+            return;
+        };
+        let (shift, rows) = (slide.shift as usize, slide.rows as usize);
+        if let Err(error) = board.slide(spare, slide.forward, shift, rows) {
+            log!("screen: {error}");
+        }
     }
 
     /// After a turn to a screen that is ready: has the board draw on the frame it is in.

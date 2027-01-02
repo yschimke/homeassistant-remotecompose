@@ -11,6 +11,8 @@ FIRMWARE is an ELF file, which needs espflash, or an image of the whole flash. T
   shot FILE.png           the screen
   tap X Y                 a finger, for a tenth of a second
   swipe X Y X Y [SECONDS] a finger that moves
+  drag X Y X Y [SECONDS]  the same, but it stays down
+  up                      until it goes up
   glitches                what annoyed on the screen so far, with --glitches
   pace                    how the time went: the board's, this computer's, the caches, the screen
 
@@ -151,6 +153,7 @@ class Board:
     def __init__(self, path, is_fast, device):
         self.is_fast = is_fast
         self.device = device
+        self.last = 0, 0
         self.socket = socket.socket(socket.AF_UNIX)
         for _ in range(100):
             try:
@@ -198,14 +201,21 @@ class Board:
             events.append({"type": "btn", "data": {"button": "left", "down": is_down}})
         self.ask("input-send-event", events=events)
 
-    def swipe(self, x, y, to_x, to_y, seconds):
+    def drag(self, x, y, to_x, to_y, seconds):
         steps = max(1, round(seconds / 0.01))
         self.finger(x, y, True)
         for step in range(1, steps + 1):
             self.wait(seconds / steps)
             self.finger(x + (to_x - x) * step / steps, y + (to_y - y) * step / steps)
-        self.finger(to_x, to_y, False)
+        self.last = to_x, to_y
+
+    def up(self):
+        self.finger(*self.last, False)
         self.wait(0.03)
+
+    def swipe(self, x, y, to_x, to_y, seconds):
+        self.drag(x, y, to_x, to_y, seconds)
+        self.up()
 
     def shot(self, path):
         self.ask("screendump", filename=str(Path(path).resolve()), format="png")
@@ -291,9 +301,12 @@ def do(board, log, glitches, steps, patience):
             elif name == "tap":
                 x, y = map(float, words)
                 board.swipe(x, y, x, y, 0.1)
-            elif name == "swipe":
+            elif name in ("swipe", "drag"):
                 x, y, to_x, to_y, *seconds = map(float, words)
-                board.swipe(x, y, to_x, to_y, *(seconds or [0.3]))
+                move = board.swipe if name == "swipe" else board.drag
+                move(x, y, to_x, to_y, *(seconds or [0.3]))
+            elif name == "up":
+                board.up()
             elif name == "glitches":
                 if not glitches:
                     fail("the step glitches needs --glitches")
