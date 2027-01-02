@@ -147,8 +147,8 @@ only a plain run that slips, but also a real stall that is no longer put right.
 - What the DMA reads from PSRAM is always what the processor wrote last. On a chip, a forgotten write-back
   of the cache shows old data.
 - How the data cache shares the bus with the cores while it fetches ahead is a guess: it asks for its next
-  line at once. `--set preload_rest=300` leaves the bus free for that many cycles between two. Nothing says
-  that it has finished, so a firmware that waits for that waits forever.
+  line at once. `--set preload_rest=300` leaves the bus free for that many cycles between two. What a
+  chip does when it is told to while it is still at the last range isn't known: here, the new one replaces it.
 - The SD card slot, CAN and RS485 have nothing on them, and pins don't raise interrupts.
 
 ## How close it is

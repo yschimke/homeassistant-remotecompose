@@ -1908,7 +1908,7 @@ index 90a2149..258f8ad 100644
  system_ss.add(when: 'CONFIG_LASIPS2', if_true: files('lasips2.c'))
 +system_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('gt911.c'))
 diff --git a/hw/misc/esp32s3_cache.c b/hw/misc/esp32s3_cache.c
-index ef75966..b39645c 100644
+index ef75966..289d346 100644
 --- a/hw/misc/esp32s3_cache.c
 +++ b/hw/misc/esp32s3_cache.c
 @@ -16,6 +16,8 @@
@@ -1987,7 +1987,18 @@ index ef75966..b39645c 100644
              break;
          case A_EXTMEM_ICACHE_CTRL1:
              r = s->icache_enable;
-@@ -221,16 +260,39 @@ static void esp32s3_cache_write(void *opaque, hwaddr addr, uint64_t value,
+@@ -165,6 +204,10 @@ static uint64_t esp32s3_cache_read(void *opaque, hwaddr addr, unsigned int size)
+                                     R_EXTMEM_ICACHE_AUTOLOAD_CTRL_AUTOLOAD_DONE_MASK);
+             break;
+         case A_EXTMEM_DCACHE_PRELOAD_CTRL:
++            if (xt_cache_is_preloading()) {
++                r = s->regs[index] & ~R_EXTMEM_DCACHE_PRELOAD_CTRL_PRELOAD_DONE_MASK;
++                break;
++            }
+             r = check_and_reset_ena(&s->regs[index],
+                                     R_EXTMEM_DCACHE_PRELOAD_CTRL_PRELOAD_ENA_MASK,
+                                     R_EXTMEM_DCACHE_PRELOAD_CTRL_PRELOAD_DONE_MASK);
+@@ -221,16 +264,40 @@ static void esp32s3_cache_write(void *opaque, hwaddr addr, uint64_t value,
          switch (addr) {
              case A_EXTMEM_DCACHE_CTRL:
                  s->dcache_enable = value & 1;
@@ -2020,14 +2031,15 @@ index ef75966..b39645c 100644
 +            }
 +            case A_EXTMEM_DCACHE_PRELOAD_CTRL:
 +                if (value & R_EXTMEM_DCACHE_PRELOAD_CTRL_PRELOAD_ENA_MASK) {
-+                    xt_cache_preload(s->regs[index + 1], s->regs[index + 2]);
++                    /* The size register counts lines, and has 16 bits. */
++                    xt_cache_preload(s->regs[index + 1], s->regs[index + 2] & 0xffff);
 +                }
 +                s->regs[index] = value;
 +                break;
              case A_EXTMEM_ICACHE_FREEZE:
                  if (value & R_EXTMEM_ICACHE_FREEZE_ICACHE_FREEZE_ENA_MASK) {
                      /* Enable freeze, set DONE bit */
-@@ -296,6 +358,16 @@ static void esp32s3_cache_realize(DeviceState *dev, Error **errp)
+@@ -296,6 +363,16 @@ static void esp32s3_cache_realize(DeviceState *dev, Error **errp)
      esp32s3_cache_reset_hold(OBJECT(dev), RESET_TYPE_COLD);
      ESP32S3CacheState *s = ESP32S3_CACHE(dev);
  
@@ -2941,10 +2953,10 @@ index dd9359f..fe7fc7c 100644
  #endif
 diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
 new file mode 100644
-index 0000000..93a952a
+index 0000000..8933e7c
 --- /dev/null
 +++ b/target/xtensa/timing.c
-@@ -0,0 +1,784 @@
+@@ -0,0 +1,792 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -3346,16 +3358,24 @@ index 0000000..93a952a
 +    }
 +}
 +
-+void xt_cache_preload(uint32_t offset, uint32_t size)
++bool xt_cache_is_preloading(void)
++{
++    if (preload.left && current_cpu) {
++        preload_until(icount_cpu_ticks(current_cpu));
++    }
++    return preload.left;
++}
++
++void xt_cache_preload(uint32_t offset, uint32_t lines)
 +{
 +    Cache *c = &caches[XT_DCACHE];
 +
-+    if (!c->sets || !current_cpu || !icount_cycles || !size) {
++    if (!c->sets || !current_cpu || !icount_cycles || !lines) {
 +        return;
 +    }
 +    offset &= WINDOW_MASK;
 +    preload.tag = offset >> c->line_bits;
-+    preload.left = ((offset + size - 1) >> c->line_bits) - preload.tag + 1;
++    preload.left = lines;
 +    preload.next = icount_cpu_ticks(current_cpu);
 +}
 +
@@ -3731,10 +3751,10 @@ index 0000000..93a952a
 +}
 diff --git a/target/xtensa/timing.h b/target/xtensa/timing.h
 new file mode 100644
-index 0000000..24b0dbc
+index 0000000..01ea4b9
 --- /dev/null
 +++ b/target/xtensa/timing.h
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,150 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -3873,8 +3893,9 @@ index 0000000..24b0dbc
 +/* Whether the copy that is about to start is one that never ends. */
 +bool xt_dma_loses_copy(void);
 +
-+/* The data cache is to fetch a range ahead. */
-+void xt_cache_preload(uint32_t offset, uint32_t size);
++/* The data cache is to fetch this many of its lines ahead, and whether it is still at it. */
++void xt_cache_preload(uint32_t offset, uint32_t lines);
++bool xt_cache_is_preloading(void);
 +XtCacheStats xt_cache_stats(XtCacheKind kind);
 +
 +/* The flash has begun to erase or to write. */
