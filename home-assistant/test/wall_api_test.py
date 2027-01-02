@@ -1741,6 +1741,57 @@ class RichTest(unittest.TestCase):
         drawn = [entity for cid in self.screens(config) for entity, _ in wall.slot_entries(wall.find_card(config, cid))]
         self.assertEqual({tile['entity'] for tile in tiles}, set(drawn))
 
+    def test_a_card_with_a_screen_of_its_own_leaves_room_for_the_others(self):
+        tiles = [{'type': 'tile', 'entity': f'light.l{n}'} for n in range(4)]
+        config = {'views': [{'type': 'sections', 'sections': [{'cards': tiles}]}]}
+        ids = self.screens(config, apart={'v0.s0.c1'})
+        self.assertEqual([[0, 2, 3], [1]], [sorted(wall._rich_indexes(wall.RICH_ID.match(cid))) for cid in ids])
+
+    def test_two_cards_of_a_kind_of_one_printer_never_share_a_screen(self):
+        spool = {'type': 'custom:ha-bambulab-spool-card', 'spool': 'a'}
+        tile = {'type': 'tile', 'entity': 'light.a'}
+        config = {'views': [{'type': 'sections', 'sections': [{'cards': [spool, {**spool, 'spool': 'b'}, tile]}]}]}
+        ids = [sorted(wall._rich_indexes(wall.RICH_ID.match(cid))) for cid in self.screens(config)]
+        self.assertEqual([0, 1, 2], sorted(i for at in ids for i in at))
+        self.assertFalse(any({0, 1} <= set(at) for at in ids))
+
+    def test_a_stack_taller_than_the_screen_has_its_cards_side_by_side(self):
+        cards = [{'type': 'entities', 'entities': [f'light.{k}{n}' for n in range(4)]} for k in 'ab']
+        stack = {'type': 'vertical-stack', 'cards': cards}
+        config, (cid,) = self.drawn([{'cards': [stack]}])
+        card = wall.find_card(config, cid)
+        self.assertEqual('horizontal-stack', card['type'])
+        self.assertEqual([[cards[0]], [cards[1]]], [half['cards'] for half in card['cards']])
+        with self.assertRaises(wall.WallError):
+            wall.find_card(config, cid[:-1] + '2')
+
+    def test_a_stack_is_as_tall_as_what_shows_of_it(self):
+        photo = {'type': 'picture-entity', 'entity': 'camera.a'}
+        when = {'type': 'conditional', 'conditions': [{'condition': 'state', 'entity': 'sun.sun', 'state': 'up'}], 'card': photo}
+        stack = {'type': 'vertical-stack', 'cards': [when, photo, {'type': 'tile', 'entity': 'light.a'}]}
+        config = {'views': [{'type': 'sections', 'sections': [{'cards': [stack, {'type': 'tile', 'entity': 'light.b'}]}]}]}
+        self.assertTrue(wall.may_hide_some(stack))
+        self.assertFalse(wall.may_hide_some({**stack, 'cards': stack['cards'][1:]}))
+
+        def count(texts):
+            lay = wall.screens(wall.layout(config, None), 320, width=533, config=config, font_scale=4 / 3, texts=texts)
+            return len(lay['views'][0]['screens'])
+        self.assertEqual(2, count(None))
+        self.assertEqual(1, count({'v0.s0.c0': wall.shown_card(stack, lambda _: 'down')}))
+
+    def test_a_link_in_a_text_takes_the_room_of_its_words(self):
+        text = {'type': 'markdown', 'content': 'Builds [main](https://example.com/' + 'x' * 400 + ')'}
+        self.assertEqual(wall.drawn_height({**text, 'content': 'Builds main'}, 262), wall.drawn_height(text, 262))
+
+    def test_a_card_is_tried_in_the_place_it_has(self):
+        texts = [{'type': 'markdown', 'content': 'word'}, {'type': 'tile', 'entity': 'light.a'}]
+        config = {'views': [{'type': 'sections', 'sections': [{'cards': texts}]}]}
+        placed = wall.in_its_place(config, 'v0.g533c2-i0k0n0i1k1n0', 1)
+        self.assertEqual([[wall.COLUMN_SPACER], [texts[1]]], [half['cards'] for half in placed['cards']])
+        across = wall.in_its_place(config, 'v0.g533c1-w0i1k0n0', 0)
+        self.assertEqual([texts[0]], across['cards'])
+        self.assertIsNone(wall.in_its_place(config, 'v0.p0-1', 1))
+
     def drawn(self, config, height=320, width=533, font_scale=4 / 3, **more):
         """Each screen of the first view, as its columns (after what goes across it) of what is in them."""
         config = {'views': [{'type': 'sections', 'sections': config}]}

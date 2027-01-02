@@ -601,7 +601,8 @@ A view with any rich card is packed this way (`_rich_screens`):
 - Cards go in columns of at least 260 dp, in the view's order. What is left of a column is shared out
   among its cards, as evenly as it goes, so it is filled to the bottom and cards side by side are as high.
 - A heading stands above its cards: across the top where the screen has the cards of one heading, else in
-  their column. It is left out only where its cards leave no room for it.
+  their column. Where the cards leave no room for all of a screen's headings, they go one at a time, the
+  one least missed first.
 - A text that starts a screen may go across the top, above what it is about.
 - A tile of a `climate` or `humidifier` entity is drawn as its dial, a sensor in percent as a gauge, and
   a measured one (`state_class: measurement`) as its graph of the last day, unless it has a
@@ -629,6 +630,11 @@ or wrapped into another heading's column, columns of uneven height, rows that do
 stretched across the screen. So a small card joins another screen where there is one with room, and the
 space beside a narrow one is used.
 
+A card that has to have a screen of its own (one with no design, one that can't be drawn with others) comes
+after the screen with the card before it, so the cards around it still share theirs. Of the cards that draw
+the same of one printer, a screen has one. A plain vertical stack taller than the screen is drawn in two
+columns, where both then fit.
+
 The same goes for a sections view that isn't rich, on a screen with room for one section but for two cards
 side by side (528 to 671 dp): each of its cards is then as tall as it comes, with text as large as the panel
 asks. On other screens the packing above stands.
@@ -639,7 +645,8 @@ A screen's id holds all it is made from, so that a tap finds the same screen:
 `v0.f533c2-w0i1k0t156i2k1c156` is view 0 on 533 dp in 2 columns, with card 0 across the top, then card 1 in
 column 0 drawn as a thermostat (`t`; `u` humidifier, `g` gauge, `s` sensor, `c` as it is, `n` as tall as it
 comes, `h` a heading) 156 dp high. `i3j1` is card 1 of the grid or stack that is card 3, and `l504` is 4 rows
-of a list from its row 5 on. With `g` for the `f` the screen isn't rich, and its text has its full size.
+of a list from its row 5 on. A card alone on its screen with a number behind its `n` (`n2`) is a stack in
+two columns, its first 2 cards in the first. With `g` for the `f` the screen isn't rich, and its text has its full size.
 
 A dial's − and + act at one touch, as on a dashboard.
 

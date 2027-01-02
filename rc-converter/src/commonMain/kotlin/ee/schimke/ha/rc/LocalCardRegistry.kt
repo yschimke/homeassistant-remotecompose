@@ -62,11 +62,12 @@ fun RenderChild(card: CardConfig, snapshot: HaSnapshot, modifier: RemoteModifier
 
 /**
  * Whether [card]'s own text includes its entity's state, "Unavailable" when it is. Not on a
- * launcher widget, whose smallest cells draw a card as its icon alone.
+ * launcher widget, whose smallest cells draw a card as its icon alone. A card with a size on a wall
+ * panel, which is live where a widget isn't, is never that small.
  */
 @Composable
 internal fun printsState(card: CardConfig): Boolean =
-  if (LocalWidgetCaptureSizeDp.current != null) false
+  if (LocalWidgetCaptureSizeDp.current != null && !LocalEntityAvailability.current) false
   else
     when (card.type) {
       CardTypes.TILE ->

@@ -1232,6 +1232,9 @@ DRAWN_HEIGHTS = {
     # Without a forecast, which Home Assistant's states don't have.
     "weather-forecast": 138,
     "heading": 42,
+    "custom:ha-bambulab-print_status-card": 63,
+    "custom:ha-bambulab-ams-card": 117,
+    "custom:ha-bambulab-spool-card": 71,
 }
 # How much taller each is with text of twice the size: only its lines of text grow, so a dial hardly
 # does. Measured in the same way, at a font scale of 4/3.
@@ -1247,6 +1250,9 @@ TEXT_GROWTH = {
     "media-control": 44,
     "weather-forecast": 60,
     "heading": 12,
+    "custom:ha-bambulab-print_status-card": 38,
+    "custom:ha-bambulab-ams-card": 55,
+    "custom:ha-bambulab-spool-card": 60,
 }
 # An entities or glance card, or a text: what is around its rows, and what a title adds.
 CARD_PADDING = 20
@@ -1297,7 +1303,7 @@ def drawn_height(card, width=None, font_scale=1):
         return math.ceil(GRAPH_FRAME + title + (GRAPH_ROW + GRAPH_GROWTH * larger) * max(1, len(slot_entries(card) or [])))
     if kind == "markdown" and width and _text(card.get("content")):
         letters = max(1, int((width - CARD_PADDING) // (TEXT_LETTER * (1 + larger))))
-        lines = sum(max(1, len(textwrap.wrap(line, letters))) for line in card["content"].splitlines())
+        lines = sum(max(1, len(textwrap.wrap(line, letters))) for line in _plain_text(card["content"]).splitlines())
         return CARD_PADDING + math.ceil(title + TEXT_LINE * (1 + larger) * lines)
     children = card.get("cards")
     children = [unwrap(c) for c in children if isinstance(c, dict)] if isinstance(children, list) else []
@@ -1709,7 +1715,7 @@ def _list_part(config, picked, columns, rows, part, below=()):
 
 
 def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None, config=None, font_scale=1, texts=None,
-            rich=frozenset(), facts=None, style=None):
+            rich=frozenset(), facts=None, style=None, alike=frozenset()):
     """[layout_json] with each view's `screens`: its cards packed, in order, into screens of
     [height] dp that overlap ([_windows]): each step down is about SCROLL_STEP of a screen, to the
     nearest row of cards. A shelf taller than the screen has one to itself; a heading never ends
@@ -1725,12 +1731,14 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
     cards set [apart] don't change the columns of the others. [config], the dashboard's, is what the cards'
     heights come from, and [font_scale] makes them taller: without it, they are the grid's. [texts]
     has the cards with a template by id, their texts rendered: a template's own length says nothing
-    of its text's.
+    of its text's. And those with a card in them that may hide ([may_hide_some]), as they show now.
 
     A view with a card in [rich] (ids) has its screens filled instead ([_rich_screens]), with what is known
     of its entities ([facts], [entity_facts] by entity id). So has a view of sections on a screen with room
     for one section but for two cards side by side, with each card as tall as it comes. [style] is the card
-    style, which may frame its text ([RICH_FRAME])."""
+    style, which may frame its text ([RICH_FRAME]). Those in [alike] ([alike]) can't share a screen with a card
+    that draws the same of a printer: filled screens keep them from each other, the others set them apart."""
+    one_each = apart | alike
     rows = screen_rows(height)
     frame = RICH_FRAME if style == "lcd" else 1
     for view in layout_json["views"]:
@@ -1743,7 +1751,7 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
                 continue
         if (columns > 1 or (width and config is not None)) and STACK_SCREENS:
             _place_heights(view, columns, width, config, font_scale, texts or {})
-            _column_screens(view, int(height), columns, apart, skip, config, font_scale)
+            _column_screens(view, int(height), columns, one_each, skip, config, font_scale)
             continue
         cards = [card for section in view["sections"] for card in section["cards"]]
         long = _long_lists(view, cards, height, 1, config, font_scale)
@@ -1760,7 +1768,7 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
             shelf = [i for i in shelf if cards[i]["id"] not in skip]
             if not shelf:
                 continue
-            if len(shelf) == 1 and shelf[0] in long and cards[shelf[0]]["id"] not in apart:
+            if len(shelf) == 1 and shelf[0] in long and cards[shelf[0]]["id"] not in one_each:
                 first, ids = long[shelf[0]]
                 if run and first != shelf[0]:
                     run.pop()
@@ -1768,7 +1776,7 @@ def screens(layout_json, height, apart=frozenset(), skip=frozenset(), width=None
                 run = []
                 pages += [[(sid, first, shelf[0])] for sid in ids]
                 continue
-            if any(cards[i]["id"] in apart for i in shelf):
+            if any(cards[i]["id"] in one_each for i in shelf):
                 pages += _windows(cards, run, rows)
                 run = []
                 # Each card left on the shelf alone: side by side they'd skip the one between.
@@ -2316,13 +2324,14 @@ class _Cell(NamedTuple):
     high: dict
     is_text: bool
     is_narrow: bool = False  # It has no more to show across the whole screen.
+    kinds: tuple = ()  # What it draws of a printer: no two cards of a screen draw the same ([alike]).
 
 
 # What makes one way of filling a view's screens better than another ([_rich_screens]). A screen costs 1, and each of
 # these is how much of a screen it is worth to avoid it.
 _COST_EMPTY = 1.2  # A screen with nothing on it: by the square of the share left empty.
-_COST_UNNAMED = 0.35  # Cards without the heading they are under, where they start.
-_COST_UNNAMED_REST = 0.12  # The same, when the screen before had it.
+_COST_UNNAMED = 0.7  # Cards without the heading they are under, where they start.
+_COST_UNNAMED_REST = 0.25  # The same, when the screen before had it.
 _COST_CUT = 0.12  # Cards of one heading that go on over to the next screen.
 _COST_WRAPPED = 0.08  # Or over to the next column, beside the cards of another.
 _COST_MIXED = 0.06  # Each heading more than there are columns.
@@ -2332,9 +2341,10 @@ _COST_WIDE = 0.1  # A card stretched across the screen that has no more to show 
 
 
 def _rich_cells(cards, width, height, most, skip, apart, config, font_scale, texts, rich, facts, frame):
-    """What the cards of a view come to in the rich layout: runs of [_Cell], and between them the ids and
-    index of each card that has a screen of its own. Also each heading's index, by group."""
-    runs, headings, group = [[]], {}, 0
+    """What the cards of a view come to in the rich layout: a [_Cell] for each, or for each part of one; the
+    cards that have a screen of their own, as (how many cells are before it, its index, its [_halves]); and each
+    heading's index, by group."""
+    cells, alone, headings, group = [], [], {}, 0
     section = None
     shares = {n: (width - ROW_GAP * (n - 1)) // n for n in range(1, most + 1)}
     tallest = height - drawn_height({"type": "heading"}, None, font_scale) - ROW_GAP
@@ -2351,11 +2361,12 @@ def _rich_cells(cards, width, height, most, skip, apart, config, font_scale, tex
                 low = high = {n: tall if tall > height else math.ceil(min(height, tall * frame)) for n, tall in low.items()}
         own = own_columns(card, width)
         is_narrow = own[0] > 1 if own else card.get("type") in _RICH_SIZES.keys() - {"picture-entity"}
-        cell = _Cell(at, part, letter, 0, group, low, high, card.get("type") == "markdown", is_narrow)
+        kinds = tuple(printer_kind(c) for c in printer_cards(card))
+        cell = _Cell(at, part, letter, 0, group, low, high, card.get("type") == "markdown", is_narrow, kinds)
         if min(low.values()) > height:
-            runs.extend([at, []])
+            alone.append((len(cells), at, _halves(find_card(config, cards[at]["id"]), width, height, font_scale)))
         else:
-            runs[-1].append(cell)
+            cells.append(cell)
 
     for i, card in enumerate(cards):
         if card["section"] != section:
@@ -2367,14 +2378,14 @@ def _rich_cells(cards, width, height, most, skip, apart, config, font_scale, tex
             headings[group] = i
             continue
         if card["id"] in apart:
-            runs.extend([i, []])
+            alone.append((len(cells), i, _halves(find_card(config, card["id"]), width, height, font_scale)))
             continue
         found = texts.get(card["id"]) or find_card(config, card["id"])
         conditional = card["type"] == CONDITIONAL_CARD
         while found.get("type") == CONDITIONAL_CARD and isinstance(found.get("card"), dict):
             found = unwrap(found["card"])
         is_rich = card["id"] in rich and not conditional
-        parts = _rich_parts(found) if is_rich else None
+        parts = _rich_parts(find_card(config, card["id"])) if is_rich else None
         if parts:
             for part, child in enumerate(parts):
                 add(i, part, child, True)
@@ -2393,11 +2404,32 @@ def _rich_cells(cards, width, height, most, skip, apart, config, font_scale, tex
                     count = (len(entries) - first) // (pieces - piece)
                     count += (len(entries) - first) % (pieces - piece) > 0
                     tall = dict.fromkeys(shares, math.ceil(around + row * count))
-                    runs[-1].append(_Cell(i, None, "l", first * 100 + count, group, tall, tall, False))
+                    cells.append(_Cell(i, None, "l", first * 100 + count, group, tall, tall, False))
                     first += count
                 continue
         add(i, None, found, is_rich)
-    return runs, headings
+    return cells, alone, headings
+
+
+def _halves(card, width, height, font_scale):
+    """How many of the cards of [card], a plain stack taller than the screen, go in the first of two columns to
+    make it the lowest. 0 for any other card, and when it gets no lower."""
+    children = card.get("cards")
+    if card.get("type") != "vertical-stack" or _text(card.get("title")) or not isinstance(children, list):
+        return 0
+    if placed_design(card) or width < 2 * RICH_COLUMN + ROW_GAP:
+        return 0
+
+    def tall(cards, share):
+        return drawn_height({"type": "vertical-stack", "cards": cards}, share, font_scale)
+
+    lowest, half = tall(children, width), (width - ROW_GAP) // 2
+    best = 0
+    for first in range(1, len(children)) if lowest > height else ():
+        now = max(tall(children[:first], half), tall(children[first:], half))
+        if now < lowest:
+            lowest, best = now, first
+    return best
 
 
 def _even_heights(column, across, room):
@@ -2466,6 +2498,9 @@ def _rich_page(cells, before, after, across, width, height, heading, headings):
     share = (width - ROW_GAP * (across - 1)) // across
     groups = list(dict.fromkeys(cell.group for cell in cells))
     best = None
+    kinds = [kind for cell in cells for kind in cell.kinds]
+    if len(cells) > 1 and len(set(kinds)) < len(kinds):
+        return None
 
     def unnamed(group):
         if group not in headings:
@@ -2511,9 +2546,11 @@ def _rich_page(cells, before, after, across, width, height, heading, headings):
                     cost += _COST_WRAPPED
                 last = seen
                 named = [k for k in starts if column[k].group in headings]
-                if least + len(named) * (heading + ROW_GAP) > room:
-                    cost += sum(unnamed(column[k].group) for k in named)
-                    named = []
+                while least + len(named) * (heading + ROW_GAP) > room:
+                    # The one that is missed the least goes, as one the screen before had.
+                    gone = min(named, key=lambda k: unnamed(column[k].group))
+                    cost += unnamed(column[gone].group)
+                    named.remove(gone)
                 around = len(named) * (heading + ROW_GAP) + ROW_GAP * (len(column) - 1)
                 tall = _even_heights(column, across, room - around)
                 depths.append(around + sum(tall))
@@ -2548,64 +2585,79 @@ def _rich_screens(view, height, width, apart, skip, config, font_scale, texts, r
     growing to fill them ([_rich_sizes]). Of all the ways to cut the view into screens, the one that is best
     as a whole: few screens, little of them empty, and cards together and under their headings (`_COST_…`).
     A card not in [rich], or that isn't made to fill a place, is as tall as it comes. One in [apart] has a
-    screen of its own, and so has one taller than a column. A long list is cut into parts that fit one."""
+    screen of its own, and so has one taller than a column: after the screen with the card before it, so that it
+    leaves no card behind on a screen with room for more. A long list is cut into parts that fit one."""
     cards = [dict(card, section=si) for si, s in enumerate(view["sections"]) for card in s["cards"]]
     most = max(1, (width + ROW_GAP) // (RICH_COLUMN + ROW_GAP))
     heading = drawn_height({"type": "heading"}, None, font_scale)
-    runs, headings = _rich_cells(cards, width, height, most, skip, apart, config, font_scale, texts, rich, facts, frame)
+    run, alone, headings = _rich_cells(cards, width, height, most, skip, apart, config, font_scale, texts, rich, facts, frame)
     is_view_rich = not rich.isdisjoint(card["id"] for card in cards)
     prefix = f"v{view['index']}.{'f' if is_view_rich else 'g'}{width}"
+    # The cheapest way to show the first so many cells, and the screen it ends with.
+    ways = [(0, None, None)] + [None] * len(run)
+    lows = [0, *itertools.accumulate(min(cell.low.values()) for cell in run)]
+    shares = [(width - ROW_GAP * (n - 1)) // n for n in range(1, most + 1)]
+    areas = [0, *itertools.accumulate(max(cell.high[n] * share for n, share in enumerate(shares, 1)) for cell in run)]
+    for end in range(1, len(run) + 1):
+        after = run[end] if end < len(run) else None
+        # No more fit than what is in the columns at their lowest.
+        first = next(k for k in range(end) if lows[end] - lows[k] <= most * height or k == end - 1)
+        for start in range(first, end):
+            # The least it can cost: with each of its cards as large as it gets, under a heading each.
+            filled = (areas[end] - areas[start]) / (width * height) + (end - start + most) * (heading + ROW_GAP) / height
+            if ways[end] and ways[start][0] + 1 + _COST_EMPTY * max(0, 1 - filled) ** 2 >= ways[end][0]:
+                continue
+            cells = run[start:end]
+            before = run[start - 1] if start else None
+            if len(cells) == 1 and cells[0].low[1] > height:
+                # It only fits beside another. Alone it has a screen like one that is taller than any column.
+                cost = ways[start][0] + 1 + _COST_UNNAMED
+                if ways[end] is None or cost < ways[end][0]:
+                    ways[end] = cost, start, (1, [], [[(cells[0], cells[0].at, height)]])
+                continue
+            for across in range(1, min(most, len(cells)) + 1):
+                page = _rich_page(cells, before, after, across, width, height, heading, headings)
+                if page and (ways[end] is None or ways[start][0] + page[0] < ways[end][0]):
+                    ways[end] = ways[start][0] + page[0], start, (across, *page[1:])
+    pages, end = [], len(run)
+    while end:
+        last = end
+        _, end, page = ways[end]
+        pages.append((last, page))
     view["screens"] = []
-    for run in runs:
-        if isinstance(run, int):
-            view["screens"].append({"id": f"{prefix}c1-i{run}k0n0", "cards": [cards[run]["id"]]})
-            continue
-        # The cheapest way to show the first so many cells, and the screen it ends with.
-        ways = [(0, None, None)] + [None] * len(run)
-        lows = [0, *itertools.accumulate(min(cell.low.values()) for cell in run)]
-        shares = [(width - ROW_GAP * (n - 1)) // n for n in range(1, most + 1)]
-        areas = [0, *itertools.accumulate(max(cell.high[n] * share for n, share in enumerate(shares, 1)) for cell in run)]
-        for end in range(1, len(run) + 1):
-            after = run[end] if end < len(run) else None
-            # No more fit than what is in the columns at their lowest.
-            first = next(k for k in range(end) if lows[end] - lows[k] <= most * height or k == end - 1)
-            for start in range(first, end):
-                # The least it can cost: with each of its cards as large as it gets, under a heading each.
-                filled = (areas[end] - areas[start]) / (width * height) + (end - start + most) * (heading + ROW_GAP) / height
-                if ways[end] and ways[start][0] + 1 + _COST_EMPTY * max(0, 1 - filled) ** 2 >= ways[end][0]:
-                    continue
-                cells = run[start:end]
-                before = run[start - 1] if start else None
-                if len(cells) == 1 and cells[0].low[1] > height:
-                    # It only fits beside another. Alone it has a screen like one that is taller than any column.
-                    cost = ways[start][0] + 1 + _COST_UNNAMED
-                    if ways[end] is None or cost < ways[end][0]:
-                        ways[end] = cost, start, (1, [], [[(cells[0], cells[0].at, height)]])
-                    continue
-                for across in range(1, min(most, len(cells)) + 1):
-                    page = _rich_page(cells, before, after, across, width, height, heading, headings)
-                    if page and (ways[end] is None or ways[start][0] + page[0] < ways[end][0]):
-                        ways[end] = ways[start][0] + page[0], start, (across, *page[1:])
-        pages, end = [], len(run)
-        while end:
-            _, end, page = ways[end]
-            pages.append(page)
-        for across, band, columns in reversed(pages):
-            out, shown = "".join(f"w{i}" for i in band), list(band)
-            for k, column in enumerate(columns):
-                for cell, at, tall in column:
-                    # A natural height is only what it is about: it isn't kept, or the id would change with it.
-                    letter = "h" if cell is None else cell.letter
-                    number = 0 if letter in "hn" else cell.number if letter == "l" else tall
-                    part = "" if cell is None or cell.part is None else f"j{cell.part}"
-                    out += f"i{at}{part}k{k}{letter}{number}"
-                    shown.append(at)
-            ids = [cards[i]["id"] for i in dict.fromkeys(shown)]
-            view["screens"].append({"id": f"{prefix}c{across}-{out}", "cards": ids})
+
+    def add_alone(shown):
+        """The cards with a screen of their own that come after the first [shown] cells."""
+        while alone and alone[0][0] <= shown:
+            _, i, half = alone.pop(0)
+            view["screens"].append({"id": f"{prefix}c1-i{i}k0n{half}", "cards": [cards[i]["id"]]})
+
+    add_alone(0)
+    for last, (across, band, columns) in reversed(pages):
+        out, shown = "".join(f"w{i}" for i in band), list(band)
+        for k, column in enumerate(columns):
+            for cell, at, tall in column:
+                # A natural height is only what it is about: it isn't kept, or the id would change with it.
+                letter = "h" if cell is None else cell.letter
+                number = 0 if letter in "hn" else cell.number if letter == "l" else tall
+                part = "" if cell is None or cell.part is None else f"j{cell.part}"
+                out += f"i{at}{part}k{k}{letter}{number}"
+                shown.append(at)
+        ids = [cards[i]["id"] for i in dict.fromkeys(shown)]
+        view["screens"].append({"id": f"{prefix}c{across}-{out}", "cards": ids})
+        add_alone(last)
 
 
-def _rich_card(config, cid, match):
-    """The card that screen [cid] of the rich layout draws (its [RICH_ID] match)."""
+def in_its_place(config, cid, index):
+    """Screen [cid] with nothing but its card [index] of the view, in the place it has there; None for a screen that
+    isn't filled. Whether a card can be drawn beside others depends on how wide it is."""
+    match = RICH_ID.match(cid or "")
+    return _rich_card(config, cid, match, index) if match else None
+
+
+def _rich_card(config, cid, match, only=None):
+    """The card that screen [cid] of the rich layout draws (its [RICH_ID] match), or of its cards [only] the one with
+    that index."""
     view, width, columns = (int(match.group(n)) for n in (1, 2, 3))
     found = [v for v in layout(config, None)["views"] if v["index"] == view]
     cards = [card for section in found[0]["sections"] for card in section["cards"]] if found else []
@@ -2616,10 +2668,14 @@ def _rich_card(config, cid, match):
     ]
     if columns < 1 or any(i >= len(cards) for i in _rich_indexes(match)):
         raise WallError(404, f"No screen {cid}")
+    if only is not None:
+        band, cells = [i for i in band if i == only], [cell for cell in cells if cell[0] == only]
+        if not cells:
+            return {"type": "vertical-stack", "cards": [find_card(config, cards[i]["id"]) for i in band]}
     share = (width - ROW_GAP * (columns - 1)) // columns
     stacks = [[] for _ in range(columns)]
     for i, part, k, letter, number in cells:
-        if k >= columns or (letter not in "hn" and not number):
+        if k >= columns or (letter not in "hn" and not number) or (letter == "n" and number and len(cells) > 1):
             raise WallError(404, f"No screen {cid}")
         card = find_card(config, cards[i]["id"])
         if part is not None:
@@ -2636,13 +2692,21 @@ def _rich_card(config, cid, match):
             # The title once; its place is kept in the other parts, so that rows line up.
             named = {} if not first or not _text(card.get("title")) else {"title": " "}
             card = {**card, **named, "entities": entries[first : first + count]}
+        elif letter == "n" and number:
+            children = card.get("cards")
+            if card.get("type") != "vertical-stack" or not isinstance(children, list) or number >= len(children):
+                raise WallError(404, f"No screen {cid}")
+            halves = [{"type": "vertical-stack", "cards": half} for half in (children[:number], children[number:])]
+            card = {**card, "type": "horizontal-stack", "cards": halves}
         elif letter not in "hn":
             card = {"type": SIZED_CARD, "width": share, "height": number, "cards": [_as_drawn(card, letter)]}
         stacks[k].append(card)
-    if len(cells) == 1 and cells[0][3] == "n" and columns == 1 and not band:
+    if len(cells) == 1 and cells[0][3] == "n" and columns == 1 and not band and only is None:
         return stacks[0][0]  # A card on its own: no stack to fit in.
     if not all(stacks):
-        raise WallError(404, f"No screen {cid}")
+        if only is None:
+            raise WallError(404, f"No screen {cid}")
+        stacks = [stack or [dict(COLUMN_SPACER)] for stack in stacks]
     above = [find_card(config, cards[i]["id"]) for i in band]
     if columns == 1:
         return {"type": "vertical-stack", "cards": above + stacks[0]}
@@ -2855,10 +2919,7 @@ def panel_card(card, player=None, max_share=None):
         if camera := _camera_image(card):
             out["camera_image"] = camera  # Kept to find its picture by ([own_pictures]).
         if kind == "markdown" and isinstance(out.get("content"), str):
-            content = _picture_words(out["content"])
-            for pattern, replacement in _INLINE_MARKUP:
-                content = pattern.sub(replacement, content)
-            out["content"] = content
+            out["content"] = _plain_text(out["content"])
     if placed_design(card):
         out.update({k: card[k] for k in ("design_id", OWN_SHAPE) if k in card})
     if isinstance(card.get("cards"), list):
@@ -2866,6 +2927,24 @@ def panel_card(card, player=None, max_share=None):
     if isinstance(card.get("card"), dict):
         out["card"] = panel_card(card["card"])
     return out
+
+
+def _plain_text(content):
+    """A text as a small player draws it: no inline markup, and its pictures as their words."""
+    content = _picture_words(content)
+    for pattern, replacement in _INLINE_MARKUP:
+        content = pattern.sub(replacement, content)
+    return content
+
+
+def may_hide_some(card):
+    """Whether a card in the grid or stack [card] may hide while the others show."""
+    children = card.get("cards") if isinstance(card, dict) else None
+    children = [unwrap(c) for c in children if isinstance(c, dict)] if isinstance(children, list) else []
+    return any(
+        c.get("type") == CONDITIONAL_CARD or "visibility" in c or PLACED_VISIBILITY in c or may_hide_some(c)
+        for c in children
+    )
 
 
 def has_template(card):
