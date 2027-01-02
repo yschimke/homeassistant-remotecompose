@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -62,12 +63,19 @@ private const val PICTURE_WAIT_MS = 10_000L
 /**
  * The wall panels of a home: what each one shows right now, and the views, cards and sizes chosen
  * for it. The picture only shows; nothing here taps the panel. [api] is null until it is known.
+ * Opens on [initialPanel]. Without an [onBack], as a page of its own in Home Assistant, it has the
+ * host's menu ([onOpenHostMenu]) instead, where the host hides its sidebar behind one.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WallPanelsScreen(api: WallPanels?, onBack: () -> Unit) {
+fun WallPanelsScreen(
+  api: WallPanels?,
+  onBack: (() -> Unit)?,
+  initialPanel: String? = null,
+  onOpenHostMenu: (() -> Unit)? = null,
+) {
   var panels by remember(api) { mutableStateOf<List<WallPanel>?>(null) }
-  var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+  var chosen by rememberSaveable { mutableStateOf(initialPanel) }
   val snackbars = remember { SnackbarHostState() }
   if (api != null) WhileShown(api) { api.panels().collect { panels = it } }
   val panel = panels?.let { all -> all.firstOrNull { it.id == chosen } ?: all.firstOrNull() }
@@ -76,9 +84,14 @@ fun WallPanelsScreen(api: WallPanels?, onBack: () -> Unit) {
       TopAppBar(
         title = { Text("Wall panels") },
         navigationIcon = {
-          IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-          }
+          if (onBack != null)
+            IconButton(onClick = onBack) {
+              Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+          else if (onOpenHostMenu != null)
+            IconButton(onClick = onOpenHostMenu) {
+              Icon(Icons.Filled.Menu, contentDescription = "Home Assistant menu")
+            }
         },
       )
     },

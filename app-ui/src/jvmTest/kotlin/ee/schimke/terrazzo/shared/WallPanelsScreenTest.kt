@@ -162,6 +162,23 @@ val WallPanelsScreenTest by testSuite {
     }
   }
 
+  test("a page of its own opens on the asked panel, with the host's menu for a way back") {
+    runDesktopComposeUiTest(width = 1200, height = 1600) {
+      val home = Home(KITCHEN, KITCHEN.copy(id = "h", name = "Hall", online = false))
+      var menus = 0
+      setContent {
+        MaterialTheme {
+          WallPanelsScreen(home, null, initialPanel = "h", onOpenHostMenu = { menus++ })
+        }
+      }
+      waitForIdle()
+      onNodeWithText("Off or out of reach", substring = true).assertExists()
+      onNodeWithContentDescription("Back").assertDoesNotExist()
+      onNodeWithContentDescription("Home Assistant menu").performClick()
+      assertEquals(1, menus)
+    }
+  }
+
   test("several panels have a chip each") {
     runDesktopComposeUiTest(width = 1200, height = 1600) {
       val home = Home(KITCHEN, KITCHEN.copy(id = "h", name = "Hall", online = false))

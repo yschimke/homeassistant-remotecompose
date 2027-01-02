@@ -118,7 +118,7 @@ private data class StarterDestination(val kind: StarterDashboard.Kind) : NavKey
 
 private data object SettingsDestination : NavKey
 
-private data object WallPanelsDestination : NavKey
+private data class WallPanelsDestination(val panelId: String? = null) : NavKey
 
 private data class DashboardDestination(val path: String?) : NavKey
 
@@ -218,6 +218,8 @@ internal class AppConnection(
  *
  * @param startInDrafts opens on every dashboard's waiting drafts instead of a dashboard: the page
  *   of Home Assistant's **Drafts** sidebar item.
+ * @param startOnWallPanel opens on the wall panel with this id, or on the first one if blank,
+ *   instead of a dashboard: where a panel's device page in Home Assistant leads.
  * @param registerReturnHome hands the host a callback that goes back to the starting dashboard, its
  *   first view and the top of the page. The Home Assistant panel calls it on a wall panel left
  *   idle.
@@ -259,6 +261,7 @@ fun TerrazzoMultiplatformApp(
   initialViewPath: String? = null,
   initialDraft: String? = null,
   startInDrafts: Boolean = false,
+  startOnWallPanel: String? = null,
   onViewPathChanged: ((String) -> Unit)? = null,
   onOpenHostMenu: (() -> Unit)? = null,
   hostedAction: ((String) -> Boolean)? = null,
@@ -412,6 +415,7 @@ fun TerrazzoMultiplatformApp(
               initialViewPath = initialViewPath,
               initialDraft = initialDraft,
               startInDrafts = startInDrafts,
+              startOnWallPanel = startOnWallPanel,
               onViewPathChanged = onViewPathChanged,
               onOpenHostMenu = onOpenHostMenu,
               registerReturnHome = registerReturnHome,
@@ -566,6 +570,7 @@ private fun DashboardShell(
   initialViewPath: String? = null,
   initialDraft: String? = null,
   startInDrafts: Boolean = false,
+  startOnWallPanel: String? = null,
   onViewPathChanged: ((String) -> Unit)? = null,
   onOpenHostMenu: (() -> Unit)? = null,
   registerReturnHome: ((() -> Unit) -> Unit)?,
@@ -593,9 +598,16 @@ private fun DashboardShell(
   var dashboardListGeneration by remember(connection) { mutableIntStateOf(0) }
   var home by remember { mutableStateOf<NavKey>(DashboardDestination(initialDashboardPath)) }
   // An agent's link to a draft opens on it, over the dashboard it goes back to. The host's drafts
-  // page is the inbox alone: its dashboards are Home Assistant's own.
+  // page is the inbox alone, and its wall panels page the panels: its dashboards are Home
+  // Assistant's own.
   val stack = remember {
-    mutableStateListOf(if (startInDrafts) DraftInboxDestination else home).apply {
+    val start =
+      when {
+        startInDrafts -> DraftInboxDestination
+        startOnWallPanel != null -> WallPanelsDestination(startOnWallPanel)
+        else -> home
+      }
+    mutableStateListOf(start).apply {
       initialDraft?.let { add(DraftLinkDestination(it)) }
     }
   }
@@ -1123,16 +1135,19 @@ private fun DashboardShell(
                             ?.info
                             ?.capabilities
                             ?.wallPanels
-                            ?.let { { stack.add(WallPanelsDestination) } },
+                            ?.let { { stack.add(WallPanelsDestination()) } },
                       )
                     }
                   }
                 }
-                entry<WallPanelsDestination> {
+                entry<WallPanelsDestination> { route ->
+                  val opened = stack.firstOrNull() == route
                   HiddenWhileLeaving {
                     WallPanelsScreen(
                       connection.client.wallPanels,
-                      onBack = { stack.removeLastOrNull() },
+                      onBack = if (opened) null else ({ stack.removeLastOrNull() }),
+                      initialPanel = route.panelId,
+                      onOpenHostMenu = onOpenHostMenu.takeIf { opened },
                     )
                   }
                 }

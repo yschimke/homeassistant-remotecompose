@@ -90,6 +90,7 @@ private fun App(panel: Boolean, signedInServer: String) {
         initialViewPath = viewPath,
         initialDraft = linkedDraft,
         startInDrafts = panelIsDrafts(),
+        startOnWallPanel = panelWallPanel()?.toString(),
         onViewPathChanged = { next ->
           viewPath = next
           panelSetViewPath(next)
@@ -151,6 +152,10 @@ private external fun panelSetViewPath(viewPath: String)
 
 @JsFun("() => !!window.frameElement.terrazzoHost.isDrafts?.()")
 private external fun panelIsDrafts(): Boolean
+
+// The wall panel to open on, '' for the first one, or null for a dashboard.
+@JsFun("() => window.frameElement.terrazzoHost.getWallPanel?.() ?? null")
+private external fun panelWallPanel(): JsString?
 
 // The panel fullscreens itself, hiding HA's sidebar too; elsewhere (or in an older panel) the page.
 @JsFun(

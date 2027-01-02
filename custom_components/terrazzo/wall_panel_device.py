@@ -14,7 +14,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 
 from . import wall, wall_api, wall_panel_rules, wall_panel_settings
-from .const import DOMAIN
+from .const import DOMAIN, PANEL_URL_PATH
 from .wall_panels import SIGNAL_NEW_PANEL, SIGNAL_PANEL, panels_of
 
 PLATFORMS = [
@@ -62,6 +62,8 @@ class WallPanelEntity(Entity):
             model=panel.about.get("model"),
             sw_version=panel.about.get("version"),
             manufacturer="Terrazzo",
+            # **Visit**: its live picture, views and cards, on Terrazzo's page in this frontend.
+            configuration_url=f"homeassistant://{PANEL_URL_PATH}?wall_panel={panel.id}",
         )
 
     @property

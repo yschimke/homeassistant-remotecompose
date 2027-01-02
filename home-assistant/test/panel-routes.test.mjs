@@ -102,6 +102,12 @@ test('the Drafts item leads to the inbox on the panel that stays, and loads noth
     assert.deepEqual(told, [['location-changed', { replace: true }]]);
     assert.equal(panel.frame.src, undefined);
     assert.equal(panel.frame.terrazzoHost.isDrafts(), true);
+    // A wall panel's device page leads to it by its id.
+    assert.equal(panel.frame.terrazzoHost.getWallPanel(), null);
+    location.search = '?wall_panel=esp32s3-0011';
+    assert.equal(panel.frame.terrazzoHost.getWallPanel(), 'esp32s3-0011');
+    location.search = '?wall_panel';
+    assert.equal(panel.frame.terrazzoHost.getWallPanel(), '');
   } finally {
     HTMLElement.prototype.attachShadow = attachShadow;
     Object.assign(globalThis, previous);
