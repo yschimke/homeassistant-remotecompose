@@ -129,7 +129,7 @@ only a plain run that slips, but also a real stall that is no longer put right.
 |---|---|
 | Processor | Two LX7 cores at the speed that the firmware sets, 240 MHz here. What an instruction takes depends on those before it: loads that are used at once, branches, division, floating point. The performance counters count. |
 | Memory | 512 KB inside, at its two addresses, less what the caches take. 8 MB of PSRAM, 8 MB of flash. An access outside them is the same exception. |
-| Caches | Their size, ways and lines as the firmware sets them, shared by both cores. |
+| Caches | Their size, ways and lines as the firmware sets them, shared by both cores. The data cache fetches a range ahead when it is told to, and `pace` counts those lines. |
 | PSRAM and flash | One bus, at their widths and clocks. Misses, write-backs and both cores wait for each other on it. |
 | Screen | 800x480 from `LCD_CAM` and its DMA, a line at a time at the panel's pixel clock. A refill that comes late shows as it does on the glass. |
 | Touch | The GT911 with up to 5 fingers, and the CH422G that resets it and turns the light on, over I2C at its speed. |
@@ -146,6 +146,9 @@ only a plain run that slips, but also a real stall that is no longer put right.
   for parts of one. It is no substitute for a last look at one.
 - What the DMA reads from PSRAM is always what the processor wrote last. On a chip, a forgotten write-back
   of the cache shows old data.
+- How the data cache shares the bus with the cores while it fetches ahead is a guess: it asks for its next
+  line at once. `--set preload_rest=300` leaves the bus free for that many cycles between two. What a
+  chip does when it is told to while it is still at the last range isn't known: here, the new one replaces it.
 - The SD card slot, CAN and RS485 have nothing on them, and pins don't raise interrupts.
 
 ## How close it is
