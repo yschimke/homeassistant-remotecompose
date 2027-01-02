@@ -810,6 +810,25 @@ fn the_list_has_the_dashboards_there_are_now() {
 }
 
 #[test]
+fn a_dashboard_is_picked_only_from_the_list_that_is_on_the_glass() {
+    let (mut panel, mut screen) = choosing();
+    panel.shown(200);
+    listed(
+        &mut panel,
+        r#"{"url_path": "d", "title": "D"}, {"url_path": "new", "title": "New"},
+           {"url_path": "d2", "title": "D2"}"#,
+    );
+    tap_at(&mut panel, D2, 210);
+    assert_eq!(panel.client().place().0, "d");
+    draw(&mut panel, &mut screen, 300);
+    panel.shown(400);
+    tap_at(&mut panel, D2, 390);
+    assert_eq!(panel.client().place().0, "d");
+    tap_at(&mut panel, D2, 410);
+    assert_eq!(panel.client().place().0, "new");
+}
+
+#[test]
 fn a_list_that_cannot_be_fetched_stays_as_it_was() {
     let (mut panel, mut screen) = choosing();
     assert!(answer(&mut panel, 502, b"").ends_with("/dashboards"));

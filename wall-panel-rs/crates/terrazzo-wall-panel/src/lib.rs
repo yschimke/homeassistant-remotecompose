@@ -549,7 +549,7 @@ impl<C: PanelColor> WallPanel<C> {
     fn face(&self) -> Face {
         Face {
             document: self.documents,
-            picker: self.picker.as_ref().map(Picker::page),
+            picker: self.picker.as_ref().map(Picker::face),
             has_bar: self.overlay.has_bar(),
         }
     }

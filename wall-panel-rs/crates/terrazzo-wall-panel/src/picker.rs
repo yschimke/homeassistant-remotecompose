@@ -93,6 +93,8 @@ pub(crate) struct Picker {
     size: [f32; 2],
     font_scale: f32,
     page: usize,
+    /// Counts the changes of the list.
+    revision: u32,
     /// Where the finger came down.
     start: Option<TouchEvent>,
     /// Since the first frame after the last touch.
@@ -107,6 +109,7 @@ impl Picker {
             size,
             font_scale,
             page: 0,
+            revision: 0,
             start: None,
             since: None,
         };
@@ -129,6 +132,7 @@ impl Picker {
         match &mut self.list {
             List::Dashboards(dashboards) if dashboards != now => {
                 *dashboards = now.to_vec();
+                self.revision = self.revision.wrapping_add(1);
                 self.page = self.page.min(self.pages().saturating_sub(1));
                 // A finger that is down was on what may be elsewhere now.
                 self.start = None;
@@ -191,8 +195,9 @@ impl Picker {
         })
     }
 
-    pub(crate) fn page(&self) -> usize {
-        self.page
+    /// Which tiles it has: the revision of the list and the page.
+    pub(crate) fn face(&self) -> (u32, usize) {
+        (self.revision, self.page)
     }
 
     fn turn(&mut self, forward: bool) -> Picked {
