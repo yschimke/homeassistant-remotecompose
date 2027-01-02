@@ -102,6 +102,10 @@ all one card with an action there is nowhere to tap for it, and a swipe is the w
 
 ![The public demo at that scale, with text at twice its size and the bar pinned](renders/pinned-bar/pinned.png)
 
+![The bar with the dashboards' button, which has the view's name on it](renders/dashboards-list/bar.png)
+
+![The list of dashboards it opens](renders/dashboards-list/list.png)
+
 ![The list of styles at a scale of 1.5 with text at twice its size](renders/style-picker/recommended.png)
 
 The panel draws the list itself, so it needs no newer integration and no memory for previews, and is
