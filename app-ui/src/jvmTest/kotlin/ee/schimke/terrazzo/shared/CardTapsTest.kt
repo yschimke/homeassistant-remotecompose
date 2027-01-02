@@ -41,6 +41,7 @@ import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -213,6 +214,32 @@ val CardTapsTest by testSuite {
         waitForIdle()
       }
       onNodeWithContentDescription("States: Idle, Heating").assertExists()
+    }
+  }
+
+  test("a range given up on doesn't read as a failure of the next, and the first comes back") {
+    runComposeUiTest {
+      // The spinner never rests.
+      mainClock.autoAdvance = false
+      val first = mapOf("select.boiler" to listOf(HistoryPoint(now() - 1.hours, "Idle")))
+      setContent {
+        CardHistory(
+          CardDetails("Boiler", listOf(CardSeries("select.boiler", "Boiler")), 24),
+          HaSnapshot(mapOf("select.boiler" to EntityState("select.boiler", "Idle"))),
+          { _, _ -> awaitCancellation() },
+          onEntity = null,
+          initialHistory = first,
+        )
+      }
+      for (range in listOf("3 d", "7 d")) {
+        onNodeWithText(range).performClick()
+        mainClock.advanceTimeBy(500)
+        onNodeWithText("Couldn't load the history.").assertDoesNotExist()
+        onNodeWithContentDescription("States: Idle").assertDoesNotExist()
+      }
+      onNodeWithText("24 h").performClick()
+      mainClock.advanceTimeBy(500)
+      onNodeWithContentDescription("States: Idle").assertExists()
     }
   }
 }

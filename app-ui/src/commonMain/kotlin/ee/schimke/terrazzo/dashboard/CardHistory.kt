@@ -54,6 +54,8 @@ import ee.schimke.ha.rc.HaStateColor
 import ee.schimke.ha.rc.components.haLegible
 import ee.schimke.ha.rc.formatState
 import kotlin.time.Clock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /** The entities a card shows and their history: [EntityState]s from Home Assistant's recorder. */
 typealias LoadHistory =
@@ -90,9 +92,12 @@ fun CardHistory(
       details.entityIds,
       hours,
     ) {
-      if (hours == ownHours && initialHistory != null) return@produceState
+      if (hours == ownHours && initialHistory != null) {
+        value = Result.success(initialHistory)
+        return@produceState
+      }
       value = null
-      value = runCatching { loadHistory(details.entityIds, hours) }
+      value = loadCatching { loadHistory(details.entityIds, hours) }
     }
   Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -143,6 +148,15 @@ fun CardHistory(
     }
   }
 }
+
+/**
+ * What [load] gives, or how it failed. One given up on, because another range was picked, ends here
+ * instead: as a failure it would replace what the new range shows.
+ */
+suspend fun <T> loadCatching(load: suspend () -> T): Result<T> = runCatching {
+  load()
+}
+  .onFailure { currentCoroutineContext().ensureActive() }
 
 private fun Map<String, List<HistoryPoint>>.withLiveTails(snapshot: HaSnapshot) =
   mapValues { (id, points) ->

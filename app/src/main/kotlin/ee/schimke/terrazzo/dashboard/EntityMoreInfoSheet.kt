@@ -163,7 +163,7 @@ fun EntityMoreInfo(
         return@produceState
       }
       value = null
-      value = runCatching { loadHistory(hours) }.getOrDefault(emptyList())
+      value = loadCatching { loadHistory(hours) }.getOrDefault(emptyList())
     }
   // The fetched history with each pushed state appended as it arrives, so every change while the
   // sheet is open stays on the chart, not only the latest. A new fetch starts it again.

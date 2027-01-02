@@ -471,7 +471,7 @@ private fun HistorySection(
       hours,
     ) {
       value = null
-      value = runCatching { session.fetchHistory(entityIds, hours) }.getOrDefault(emptyMap())
+      value = loadCatching { session.fetchHistory(entityIds, hours) }.getOrDefault(emptyMap())
     }
 
   val current = history
