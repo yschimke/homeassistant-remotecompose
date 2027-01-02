@@ -435,8 +435,8 @@ the same view opened as the plain dashboard, such as by an automation, has it.
 ([`wall_panel_settings.py`](../../custom_components/terrazzo/wall_panel_settings.py)): the sizes with a button each
 way, compact or rich cards, dark mode and the bar, and a second view with every card style. So a panel plays it like any
 other, and a tap runs the entity's own action. `GET /dashboards?panel=<id>` lists it last, and the device's
-Dashboard entity offers it. A panel reads that list as it starts, so one that was on before an update offers it
-after its next start. An entity disabled in Home Assistant has no card, and the sizes stop at 80 and 250 %, where the buttons
+Dashboard entity offers it. A panel reads that list as it starts, and each time its bar's list of dashboards is
+opened. An entity disabled in Home Assistant has no card, and the sizes stop at 80 and 250 %, where the buttons
 can still be hit.
 
 It isn't [`terrazzo-settings`](#the-settings-dashboard), whose choices a device keeps itself.

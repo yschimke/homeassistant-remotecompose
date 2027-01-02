@@ -64,7 +64,7 @@ use glass::{Face, Glass};
 use hold::Hold;
 use marks::{Marks, Which};
 use overlay::{BAR, Bar, Button, Overlay};
-use picker::{Picked, Picker};
+use picker::{List, Picked, Picker};
 pub use pictures::DecodedPicture;
 use pictures::{Inside, Pictures, STEP_MS, Step as Decoding};
 use swipe::{Swipe, Touched};
@@ -186,7 +186,7 @@ pub struct WallPanel<C> {
     /// Counts the documents shown.
     documents: u32,
     overlay: Overlay,
-    /// The list of styles, while it is open. The document waits behind it.
+    /// The list of styles or of dashboards, while it is open. The document waits behind it.
     picker: Option<Picker>,
     /// What was picked from it, for the host to keep.
     picked: Option<&'static str>,
@@ -373,16 +373,22 @@ impl<C: PanelColor> WallPanel<C> {
     ) {
         keep_in(&mut || self.client.handle(request, status, body));
         self.take_events();
+        if let Some(picker) = &mut self.picker {
+            self.is_stale |= picker.renew(self.client.dashboards());
+        }
     }
 
     /// Whether something waits that a poll the host is holding should give way to: a tap, another
-    /// place or card style to fetch, designs of another height for the bar, or a picture that isn't
-    /// there yet. What the poll would have answered comes with the next one.
+    /// place or card style to fetch, designs of another height for the bar, a picture that isn't
+    /// there yet, or the list of dashboards for somebody who looks at it. What the poll would have
+    /// answered comes with the next one.
     pub fn is_waiting(&self) -> bool {
         self.is_post_waiting
             || self.asked != self.place()
             || self.is_polling
-                && (self.client.is_picture_missing() || self.client.is_report_waiting())
+                && (self.client.is_picture_missing()
+                    || self.client.is_report_waiting()
+                    || self.client.is_list_due())
     }
 
     fn place(&self) -> (u32, String, usize, String, bool) {
@@ -498,7 +504,15 @@ impl<C: PanelColor> WallPanel<C> {
         [self.size.width, self.size.height].map(|side| side as f32 / self.scale)
     }
 
-    /// Closes the list of styles, if it is open. The overlay it came from is there again.
+    /// Opens a list over the screen.
+    fn open_picker(&mut self, list: List) {
+        self.overlay.hide();
+        let in_use = in_use(&self.client, &list);
+        self.picker = Some(Picker::new(list, self.size_dp(), self.font_scale, in_use));
+        self.is_stale = true;
+    }
+
+    /// Closes the list, if one is open. The overlay it came from is there again.
     fn close_picker(&mut self) {
         if self.picker.take().is_some() {
             self.overlay.show();
@@ -506,7 +520,7 @@ impl<C: PanelColor> WallPanel<C> {
         }
     }
 
-    /// Does what a touch on the list of styles says.
+    /// Does what a touch on the list says.
     fn pick(&mut self, picked: Picked) {
         match picked {
             Picked::Kept => {}
@@ -522,6 +536,12 @@ impl<C: PanelColor> WallPanel<C> {
                     self.take_events();
                 }
             }
+            Picked::Dashboard(path) => {
+                self.close_picker();
+                // The bar says where it goes, until that is here.
+                self.overlay.leave();
+                self.switch_dashboard(&path);
+            }
         }
     }
 
@@ -529,7 +549,7 @@ impl<C: PanelColor> WallPanel<C> {
     fn face(&self) -> Face {
         Face {
             document: self.documents,
-            picker: self.picker.as_ref().map(Picker::page),
+            picker: self.picker.as_ref().map(Picker::face),
             has_bar: self.overlay.has_bar(),
         }
     }
@@ -588,7 +608,7 @@ impl<C: PanelColor> WallPanel<C> {
             }
         };
         let mut is_hiding = false;
-        if touch.phase == TouchPhase::Down && !self.is_late {
+        if touch.phase == TouchPhase::Down && !self.is_late && !self.overlay.is_pressed() {
             is_hiding = self.overlay.hide();
             self.is_stale |= is_hiding;
         }
@@ -673,11 +693,13 @@ impl<C: PanelColor> WallPanel<C> {
             }
             Button::Previous => self.page(false),
             Button::Next => self.page(true),
-            Button::Style => {
-                self.overlay.hide();
-                let style = self.client.style();
-                self.picker = Some(Picker::new(self.size_dp(), self.font_scale, style));
-                self.is_stale = true;
+            Button::Style => self.open_picker(List::Styles),
+            Button::Dashboards => {
+                // The finger could have been swiping.
+                self.swipe.give_up();
+                self.open_picker(List::Dashboards(self.client.dashboards().to_vec()));
+                // It may be from when the panel started.
+                self.client.refresh_dashboards();
             }
             Button::Keep => self.keep_bar(!self.client.keeps_bar()),
         }
@@ -691,6 +713,11 @@ impl<C: PanelColor> WallPanel<C> {
             can_go_back: self.client.can_go_back(),
             has_previous: self.client.can_page(false),
             has_next: self.client.can_page(true),
+            has_dashboards: {
+                let now = self.client.place().0;
+                let mut dashboards = self.client.dashboards().iter();
+                dashboards.any(|(path, _)| path != now)
+            },
         }
     }
 
@@ -815,7 +842,8 @@ impl<C: PanelColor> WallPanel<C> {
         }
         if let Some(picker) = &self.picker {
             if core::mem::take(&mut self.is_stale) {
-                picker.draw(self.client.style(), self.scale, &mut target, fonts)?;
+                let in_use = in_use(&self.client, picker.list());
+                picker.draw(in_use, self.scale, &mut target, fonts)?;
             }
             return Ok(Frame {
                 is_drawn: target.any,
@@ -990,7 +1018,7 @@ impl<C: PanelColor> WallPanel<C> {
         time: Time,
         frame: &mut D,
     ) -> Result<bool, D::Error> {
-        // The list of styles is over all of it.
+        // A list is over all of it.
         let now = self.picker.is_none().then_some(time.monotonic_ms);
         let is_new = self.marks.paint(which, frame, self.scale, now)?;
         if is_new {
@@ -1159,6 +1187,14 @@ impl<C: PanelColor> WallPanel<C> {
         let line = self.make_line();
         self.is_stale |= line != self.line;
         self.line = line;
+    }
+}
+
+/// Which of a list is in use, by its id.
+fn in_use<'a>(client: &'a WallClient, list: &List) -> &'a str {
+    match list {
+        List::Styles => client.style(),
+        List::Dashboards(_) => client.place().0,
     }
 }
 

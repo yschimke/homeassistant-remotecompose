@@ -417,7 +417,13 @@ fn the_bar_covers_what_is_under_it() {
     assert_eq!(panel.client().screen(), Some("s1"));
     draw(&mut panel, &mut screen, 2000);
     assert!(has_bar(&screen));
-    // On the title: it hides the bar, and doesn't reach the tile.
+    // With nowhere else to go, the title is no button.
+    tap(&mut panel, DASHBOARDS.0, DASHBOARDS.1);
+    listed(&mut panel, r#"{"url_path": "d", "title": "D"}"#);
+    tap(&mut panel, 28.0, 376.0);
+    draw(&mut panel, &mut screen, 2500);
+    assert!(has_bar(&screen));
+    // On it: it hides the bar, and doesn't reach the tile.
     tap(&mut panel, 100.0, 380.0);
     assert!(!panel.is_waiting());
     draw(&mut panel, &mut screen, 3000);
@@ -509,6 +515,25 @@ fn it_has_a_way_back_where_there_is_one() {
     assert_eq!(at(&screen, 1, 176 + 27), color(0x20_2020));
     tap(&mut panel, 28.0, 376.0);
     assert_eq!(panel.client().place().0, "d");
+}
+
+/// The back button and the one with the title leave no room for which screen this is.
+#[test]
+fn a_title_with_little_room_comes_first() {
+    let (mut panel, mut screen) = started(1);
+    tap(&mut panel, 80.0, 50.0);
+    let to = br#"{"action": {"kind": "Navigate", "path": "/d2"}}"#;
+    answer(&mut panel, 200, to);
+    let views = br#"{"etag": "e", "views": [{"title": "Hall"}]}"#;
+    answer(&mut panel, 200, views);
+    answer_lower(&mut panel, "two");
+    draw(&mut panel, &mut screen, 1000);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 2000);
+    let has_text =
+        |from, to| (from..to).any(|x| (366..384).any(|y| at(&screen, x, y) == color(0xE6_E6E6)));
+    assert!(has_text(90, 100), "Hall");
+    assert!(!has_text(132, 144), "1 of 2");
 }
 
 #[test]
@@ -704,6 +729,131 @@ fn on_a_saved_screen_a_tap_on_a_button_shows_it_and_posts_nothing() {
 fn on_a_saved_screen_a_swipe_can_start_on_a_slider() {
     let (mut panel, _) = restarted(2);
     swipe(&mut panel, (200.0, 150.0), (120.0, 150.0));
+    assert_eq!(panel.client().screen(), Some("s1"));
+}
+
+/// The bar's button with the title on it, and the first and the second of the list's tiles, in the
+/// pixels of [`started`]'s screen.
+const DASHBOARDS: (f32, f32) = (100.0, 376.0);
+const D: (f32, f32) = (100.0, 24.0);
+const D2: (f32, f32) = (300.0, 24.0);
+
+/// Answers the panel's asking for the dashboards there are now.
+#[track_caller]
+fn listed(panel: &mut WallPanel<Rgb565>, dashboards: &str) {
+    let body = format!(r#"{{"dashboards": [{dashboards}]}}"#);
+    let path = answer(panel, 200, body.as_bytes());
+    assert!(path.ends_with("/dashboards"), "{path}");
+}
+
+/// [`started`] with the list of dashboards open.
+fn choosing() -> (WallPanel<Rgb565>, Screen) {
+    let (mut panel, mut screen) = started(2);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 100);
+    // The host holds a poll, which has to give way for the list.
+    assert!(matches!(panel.step(), Step::Request(request) if request.is_poll()));
+    assert!(!panel.is_waiting());
+    tap(&mut panel, DASHBOARDS.0, DASHBOARDS.1);
+    assert!(panel.is_waiting());
+    draw(&mut panel, &mut screen, 200);
+    (panel, screen)
+}
+
+#[test]
+fn a_dashboard_is_picked_from_the_list() {
+    let (mut panel, mut screen) = choosing();
+    // The one in use is outlined.
+    assert_eq!(at(&screen, 4, 24), color(0x03_A9F4));
+    assert_eq!(at(&screen, 202, 24), color(0x20_2020));
+    tap(&mut panel, D2.0, D2.1);
+    assert_eq!(panel.client().place().0, "d2");
+    draw(&mut panel, &mut screen, 300);
+    assert!(has_bar(&screen), "it says where the panel goes");
+    let path = answer(&mut panel, 200, br#"{"etag": "x", "views": [{}]}"#);
+    assert!(path.ends_with("/dashboards/d2"), "{path}");
+    let first = r#"{"cursor": "9", "etag": "x", "screens": ["only"], "cards": {
+        "only": {"design": "d9", "rc": "/rc/9"}}}"#;
+    answer(&mut panel, 200, first.as_bytes());
+    answer(&mut panel, 200, &controls());
+    draw(&mut panel, &mut screen, 400);
+    assert!(!has_bar(&screen));
+    assert!(!panel.client().can_go_back());
+}
+
+#[test]
+fn the_dashboard_in_use_starts_over() {
+    let (mut panel, _) = choosing();
+    panel.page(true);
+    assert_eq!(panel.client().screen(), Some("s1"));
+    tap(&mut panel, D.0, D.1);
+    let path = answer(&mut panel, 200, br#"{"etag": "e", "views": [{}]}"#);
+    assert!(path.ends_with("/dashboards/d"), "{path}");
+    answer_lower(&mut panel, "again");
+    assert_eq!(panel.client().screen(), Some("s0"));
+}
+
+#[test]
+fn the_list_has_the_dashboards_there_are_now() {
+    let (mut panel, mut screen) = choosing();
+    let before = screen.pixels.clone();
+    listed(
+        &mut panel,
+        r#"{"url_path": "d", "title": "D"}, {"url_path": "new", "title": "New"},
+           {"url_path": "d2", "title": "D2"}"#,
+    );
+    draw(&mut panel, &mut screen, 300);
+    assert!(screen.pixels != before);
+    assert!(panel.step() != Step::WaitMs(0) && !panel.is_waiting());
+    tap(&mut panel, D2.0, D2.1);
+    assert_eq!(panel.client().place().0, "new");
+}
+
+#[test]
+fn a_dashboard_is_picked_only_from_the_list_that_is_on_the_glass() {
+    let (mut panel, mut screen) = choosing();
+    panel.shown(200);
+    listed(
+        &mut panel,
+        r#"{"url_path": "d", "title": "D"}, {"url_path": "new", "title": "New"},
+           {"url_path": "d2", "title": "D2"}"#,
+    );
+    tap_at(&mut panel, D2, 210);
+    assert_eq!(panel.client().place().0, "d");
+    draw(&mut panel, &mut screen, 300);
+    panel.shown(400);
+    tap_at(&mut panel, D2, 390);
+    assert_eq!(panel.client().place().0, "d");
+    tap_at(&mut panel, D2, 410);
+    assert_eq!(panel.client().place().0, "new");
+}
+
+#[test]
+fn a_list_that_cannot_be_fetched_stays_as_it_was() {
+    let (mut panel, mut screen) = choosing();
+    assert!(answer(&mut panel, 502, b"").ends_with("/dashboards"));
+    assert_eq!(panel.status(), "");
+    assert!(answer(&mut panel, 200, br#"{"cursor": "2", "etag": "e"}"#).contains("/values/"));
+    draw(&mut panel, &mut screen, 300);
+    tap(&mut panel, D2.0, D2.1);
+    assert_eq!(panel.client().place().0, "d2");
+}
+
+#[test]
+fn a_swipe_can_start_on_the_button_with_the_title() {
+    let (mut panel, mut screen) = started(2);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 100);
+    swipe(&mut panel, DASHBOARDS, (DASHBOARDS.0 - 70.0, DASHBOARDS.1));
+    assert_eq!(panel.client().screen(), Some("s1"));
+    draw(&mut panel, &mut screen, 200);
+    assert!(!has_bar(&screen));
+    // A finger that strays without going far does nothing.
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 300);
+    swipe(&mut panel, DASHBOARDS, (DASHBOARDS.0 - 20.0, DASHBOARDS.1));
+    draw(&mut panel, &mut screen, 400);
+    assert!(has_bar(&screen));
     assert_eq!(panel.client().screen(), Some("s1"));
 }
 

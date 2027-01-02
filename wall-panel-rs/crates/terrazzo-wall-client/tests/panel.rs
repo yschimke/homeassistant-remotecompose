@@ -885,3 +885,22 @@ fn after_a_style_that_cannot_be_fetched_another_can() {
     );
     assert_eq!(events.last(), Some(&Event::Status(String::new())));
 }
+
+/// The list may be from long ago by the time somebody looks at it.
+#[test]
+fn the_dashboards_are_asked_for_again_when_somebody_looks() {
+    let mut client = loaded(config());
+    client.refresh_dashboards();
+    assert!(client.is_list_due());
+    let more = r#"{"dashboards": [{"url_path": "wall-panel"}, {"url_path": "new"}]}"#;
+    answer(&mut client, &format!("{API}/dashboards"), 200, more);
+    assert!(!client.is_list_due());
+    assert!(client.switch_dashboard("new"));
+
+    // One that fails leaves the list as it was, and isn't asked for over and over.
+    let mut client = loaded(config());
+    client.refresh_dashboards();
+    answer(&mut client, &format!("{API}/dashboards"), 0, "");
+    assert!(!client.is_list_due());
+    assert!(client.switch_dashboard("lovelace"));
+}
