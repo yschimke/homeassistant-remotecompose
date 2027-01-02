@@ -4,6 +4,8 @@
 to install but [rcli](https://github.com/AshleyIngram/rcli), Ashley Ingram's RemoteCompose player for
 terminals, which draws the cards.
 
+For a phone or tablet as a desk panel, see [a dashboard as a live web page](panel.md).
+
 ![The public demo home in a terminal](images/demo-home.png)
 
 ## Try it
