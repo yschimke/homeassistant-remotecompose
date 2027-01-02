@@ -102,6 +102,15 @@ kotlin {
       // A fake Home Assistant on a real socket (FakeHomeAssistant).
       implementation(libs.ktor.server.cio)
       implementation(libs.ktor.server.websockets)
+      // Cards over the player's experimental extensions (CardExtensionsTest).
+      implementation(project.dependencies.platform(libs.rc.players.bom))
+      implementation(libs.rc.creation.bridge)
+      implementation(libs.rc.player.editstream)
+      implementation(libs.rc.reactive.data)
+      implementation(libs.rc.structured.data.compose)
+      implementation(libs.rc.structured.data.creation)
+      implementation(libs.rc.time.series.compose)
+      implementation(libs.rc.time.series.creation)
     }
     commonTest.dependencies {
       implementation(libs.kotlin.test)

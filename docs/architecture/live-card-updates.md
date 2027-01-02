@@ -8,7 +8,8 @@ are exactly **two** such paths, and every card must use one of them.
 This document is the contract. **Path 1 is the default and the goal for every
 card** ([design principle 10](../design/design-principles.md#10-named-slots-not-baked-values));
 path 2 is for structure only, and each field a card re-encodes for is justified in
-[card-update-audit.md](card-update-audit.md). When you add or change a card converter,
+[card-update-audit.md](card-update-audit.md). A third, experimental way is assessed in
+[card-player-extensions.md](card-player-extensions.md). When you add or change a card converter,
 decide which path it takes and follow the rules below — otherwise the
 card silently goes stale on live data (the failure mode is invisible in a
 screenshot test, which renders a single frozen snapshot).

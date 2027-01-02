@@ -162,6 +162,9 @@ abstract class VerifyYschimkeBomsTask : DefaultTask() {
           artifact.startsWith("rc-player-") ||
             artifact.startsWith("rc-widget-") ||
             artifact.startsWith("rc-creation-") ||
+            artifact.startsWith("rc-reactive-data") ||
+            artifact.startsWith("rc-structured-data") ||
+            artifact.startsWith("rc-time-series") ||
             artifact.startsWith("third-party-rc-embedded-player") ||
             artifact.startsWith("third-party-remote-creation-") ||
             artifact == "remote-compose-player-js-dist" -> "rc-players-bom"
