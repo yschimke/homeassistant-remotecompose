@@ -48,6 +48,11 @@ val PlainCardsTest by testSuite {
     assertEquals(properties, tile.designProperties(plain(template.card.raw), template.snapshot))
   }
 
+  test("a tile keeps where its state goes") {
+    val card = plain("""{"type": "tile", "entity": "light.hall", "state_position": "below"}""")
+    assertEquals("below", tile.designProperties(card, snapshot)?.get("state_position"))
+  }
+
   test("a tile shows the content it is set to") {
     val card =
       plain("""{"type": "tile", "entity": "update.router", "state_content": ["latest_version"]}""")

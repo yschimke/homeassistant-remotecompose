@@ -748,7 +748,7 @@ class Hub:
             for view in self.layout["views"]
             for cid in wall_api.alike({c: cards[c] for c in wall_api.view_card_ids({"views": [view]})})
         }
-        self.apart = set(self.alike)
+        self.apart = set()
         # Card id → when it was last found to have no design.
         self.skip = {}
         # The cards their conditions hide now, which take no room on a screen.
@@ -756,6 +756,8 @@ class Hub:
         # Card id → the card with its longest texts so far, for the room it takes, and when they
         # were last rendered. Never a shorter one, so that the screens don't come and go.
         self.sized = {}
+        # Card id → the card as it shows now, when only some of the cards in it may hide.
+        self.partly = {}
         # The screens whose cards a design server drew without their sizes (_resolve_sized).
         self.unsized = set()
         # The cards with the rich layout, and what is known of the entities that decide how they are
@@ -802,7 +804,7 @@ class Hub:
             return []
         gone = self.skip.keys() | self.hidden
         wall_api.screens(self.layout, player[3], self.apart, gone, player[2], self.config, player[1],
-                         {cid: card for cid, (card, _) in self.sized.items()}, self.rich, self.facts)
+                         {**{cid: card for cid, (card, _) in self.sized.items()}, **self.partly}, self.rich, self.facts, self.look[0], self.alike)
         for view in self.layout["views"]:
             self._set_screens(view["index"], [screen["id"] for screen in view["screens"]])
         return [sid for ids in self.screens.values() for sid in ids]
@@ -860,9 +862,8 @@ class Hub:
         found = [cid for cid, drawn in zip(due, await asyncio.gather(*map(draws, due))) if drawn]
         for cid in found:
             self.skip.pop(cid, None)
-            self.stackable.pop(cid, None)
-            if cid not in self.alike:
-                self.apart.discard(cid)
+            self.stackable = {key: known for key, known in self.stackable.items() if key[0] != cid}
+            self.apart.discard(cid)
         if found:
             before = {sid for ids in self.screens.values() for sid in ids}
             # A screen may come back under the name it had, when it had no design to send.
@@ -879,8 +880,16 @@ class Hub:
         )
         shown = {cid: card for cid, card in cards.items() if cid not in hidden}
         # Both, whatever the first one says.
-        if any([self._size_texts(hass, shown), self._learn()]) or hidden != self.hidden:
-            self.hidden = hidden
+        is_news = any([self._size_texts(hass, shown), self._learn()])
+        partly = {
+            cid: wall_api.shown_card(
+                self.sized.get(cid, (card,))[0], lambda entity: _state_text(hass, self.user, entity), self.user.id
+            )
+            for cid, card in shown.items()
+            if card.get("type") != wall_api.CONDITIONAL_CARD and wall_api.may_hide_some(card)
+        }
+        if is_news or hidden != self.hidden or partly != self.partly:
+            self.hidden, self.partly = hidden, partly
             self._pack()
 
     def _size_texts(self, hass, cards):
@@ -1051,32 +1060,38 @@ class Hub:
         when each does on its own, all of them."""
         view, first, last = wall_api.screen_range(sid)
         left_out = wall_api.screen_left_out(sid)
-        members = [cid for _, cid in wall_api.screen_cards(self.layout, view, first, last, left_out)]
-        alone = [cid for cid in members if not await self._stacks(hass, server, cid)]
-        self.apart.update(alone or members)
+        members = wall_api.screen_cards(self.layout, view, first, last, left_out)
+        alone = [cid for index, cid in members if not await self._stacks(hass, server, sid, index, cid)]
+        self.apart.update(alone or [cid for _, cid in members])
 
-    async def _stacks(self, hass, server, cid):
-        """Whether card [cid] draws inside a stack: a one-card stack of it has a design. A heading
-        or a text does, beside a card with entities."""
-        if cid in self.stackable:
-            return self.stackable[cid]
+    async def _stacks(self, hass, server, sid, index, cid):
+        """Whether card [cid], the view's [index], draws inside a stack: in the place it has on screen [sid], with
+        nothing in the others, or in a stack of its own, it has a design. A heading or a text does, beside a card
+        with entities."""
+        placed = wall_api.in_its_place(self.config, sid, index)
+        key = (cid, None if placed is None else json.dumps(placed, sort_keys=True, default=str))
+        if key in self.stackable:
+            return self.stackable[key]
         card = self.cards[cid]
         if cid in self.hidden:
             return True  # Asked again once it shows.
         result = True
         if card.get("type") not in ("heading", "markdown"):
             shown = wall_api.shown_card(
-                card, lambda entity: _state_text(hass, self.user, entity), self.user.id
+                placed or card, lambda entity: _state_text(hass, self.user, entity), self.user.id
             )
             if shown is not None:
-                stack = {"type": "vertical-stack", "cards": [wall_api.panel_card(shown, self.look[3], self.look[4])]}
+                stack = wall_api.panel_card(shown, self.look[3], self.look[4])
+                if placed is None:
+                    stack = {"type": "vertical-stack", "cards": [stack]}
+                look = wall_api.rich_look(self.look) if wall_api.is_rich(sid) else self.look
                 try:
-                    await _resolve(hass, self.user, server, stack, self.look)
+                    await _resolve_sized(hass, self.user, server, stack, look)
                 except wall_api.WallError as failure:
                     if failure.status != 404:
                         return True  # Not known yet: try it in its run.
                     result = False
-        self.stackable[cid] = result
+        self.stackable[key] = result
         return result
 
 

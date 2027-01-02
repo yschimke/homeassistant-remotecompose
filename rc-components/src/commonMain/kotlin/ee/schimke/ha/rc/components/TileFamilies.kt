@@ -127,9 +127,33 @@ private fun TileValue(
   )
 }
 
+/**
+ * A family's one-line tile where the name and the reading don't both fit ([HaTileData.stateBelow]):
+ * the name has the row to itself, the reading under it a step larger. As tall as HA's own row.
+ */
+@Composable
+private fun StateBelowTile(
+  data: HaTileData,
+  look: HaEntityLook,
+  identity: @Composable () -> Unit,
+  nameWeight: RemoteFontWeight,
+) {
+  RemoteRow(RemoteModifier.fillMaxWidth(), verticalAlignment = RemoteAlignment.CenterVertically) {
+    identity()
+    RemoteColumn(RemoteModifier.weight(1f.rf).padding(start = 10.rdp)) {
+      TileName(data, look, HaType.Label, nameWeight, secondary = true)
+      TileValue(data, look, HaType.BodyLarge)
+    }
+  }
+}
+
 /** Material 3 Expressive: the value on a tonal pill at the end of the row. */
 @Composable
 private fun ExpressiveTile(data: HaTileData, look: HaEntityLook, identity: @Composable () -> Unit) {
+  if (data.stateBelow) {
+    StateBelowTile(data, look, identity, RemoteFontWeight.Medium)
+    return
+  }
   val theme = haTheme()
   RemoteRow(RemoteModifier.fillMaxWidth(), verticalAlignment = RemoteAlignment.CenterVertically) {
     identity()
@@ -199,6 +223,10 @@ private fun LcdTile(data: HaTileData, look: HaEntityLook, identity: @Composable 
 /** Braun: an orange index dot, the name, and the reading set to the right on one line. */
 @Composable
 private fun BraunTile(data: HaTileData, look: HaEntityLook, identity: @Composable () -> Unit) {
+  if (data.stateBelow) {
+    StateBelowTile(data, look, identity, RemoteFontWeight.Normal)
+    return
+  }
   val theme = haTheme()
   RemoteRow(RemoteModifier.fillMaxWidth(), verticalAlignment = RemoteAlignment.CenterVertically) {
     identity()

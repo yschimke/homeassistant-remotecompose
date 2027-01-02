@@ -21,7 +21,16 @@ import kotlinx.serialization.json.contentOrNull
 object PlainCards {
   private const val MARK = "_plain"
 
-  private val TILE_KEYS = setOf("type", "entity", "name", "icon", "color", TileContent.CONTENT)
+  private val TILE_KEYS =
+    setOf(
+      "type",
+      "entity",
+      "name",
+      "icon",
+      "color",
+      TileContent.CONTENT,
+      TileCardConverter.STATE_POSITION,
+    )
   private val LIST_KEYS = setOf("type", "title", "entities")
   private val ROW_KEYS = setOf("entity", "name", "icon", "tap_action")
 

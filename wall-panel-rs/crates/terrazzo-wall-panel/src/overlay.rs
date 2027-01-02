@@ -19,6 +19,8 @@ pub(crate) const BAR: f32 = terrazzo_wall_client::BAR_DP as f32;
 pub(crate) const BUTTON: f32 = 56.0;
 /// How wide the button with a word on it is.
 const STYLE: f32 = 88.0;
+/// As much of a long title is there at least, before it says which screen this is.
+const TITLE: f32 = 80.0;
 /// How wide and high an edge's mark is, in dp.
 const MARK: [f32; 2] = [24.0, 56.0];
 /// How thick an outline is, in dp, and an arrow's line.
@@ -37,6 +39,8 @@ pub(crate) enum Button {
     Back,
     Previous,
     Next,
+    /// Opens the list of dashboards. It has the title on it.
+    Dashboards,
     /// Opens the list of card styles.
     Style,
     /// Keeps the bar on the screen, or lets it go again.
@@ -52,13 +56,15 @@ pub(crate) struct Bar {
     pub(crate) can_go_back: bool,
     pub(crate) has_previous: bool,
     pub(crate) has_next: bool,
+    /// There is another dashboard to go to.
+    pub(crate) has_dashboards: bool,
 }
 
 impl Bar {
     /// The button at `x` on a screen this wide, in dp.
     fn button(&self, x: f32, width: f32) -> Option<Button> {
-        if x < BUTTON {
-            self.can_go_back.then_some(Button::Back)
+        if x < BUTTON && self.can_go_back {
+            Some(Button::Back)
         } else if x >= width - BUTTON {
             self.has_next.then_some(Button::Next)
         } else if x >= width - 2.0 * BUTTON {
@@ -68,7 +74,7 @@ impl Bar {
         } else if x >= width - 3.0 * BUTTON - STYLE {
             Some(Button::Keep)
         } else {
-            None
+            self.has_dashboards.then_some(Button::Dashboards)
         }
     }
 }
@@ -89,8 +95,8 @@ pub(crate) enum Touched {
 enum Finger {
     #[default]
     Up,
-    /// On this button since it came down.
-    Button(Button),
+    /// On this button since it came down there.
+    Button(Button, TouchEvent),
     Elsewhere {
         start: TouchEvent,
         is_bar: bool,
@@ -199,8 +205,13 @@ impl Overlay {
         let button = self.bar.button(touch.x, width).filter(|_| is_bar);
         if touch.phase == TouchPhase::Down {
             if let Some(button) = button {
-                self.finger = Finger::Button(button);
-                return Touched::Kept;
+                self.finger = Finger::Button(button, touch);
+                // That one takes up much of the bar, so a swipe can start on it.
+                return if button == Button::Dashboards {
+                    Touched::Bar
+                } else {
+                    Touched::Kept
+                };
             }
             let shows = !self.is_out;
             self.finger = Finger::Elsewhere {
@@ -212,8 +223,20 @@ impl Overlay {
         }
         match &mut self.finger {
             Finger::Up => Touched::Card,
-            Finger::Button(down) => {
-                let down = *down;
+            Finger::Button(down, start) => {
+                let (down, start) = (*down, *start);
+                let strayed = (touch.x - start.x).abs().max((touch.y - start.y).abs());
+                if down == Button::Dashboards && (strayed > SLOP || touch.phase == TouchPhase::Drag)
+                {
+                    if strayed > SLOP {
+                        self.finger = Finger::Elsewhere {
+                            start,
+                            is_bar: true,
+                            shows: false,
+                        };
+                    }
+                    return Touched::Bar;
+                }
                 if touch.phase == TouchPhase::Drag {
                     return Touched::Kept;
                 }
@@ -238,7 +261,7 @@ impl Overlay {
 
     /// Whether the finger came down on a button.
     pub(crate) fn is_pressed(&self) -> bool {
-        matches!(self.finger, Finger::Button(_))
+        matches!(self.finger, Finger::Button(..))
     }
 
     /// The finger has done something that is no tap.
@@ -328,14 +351,26 @@ impl Overlay {
         let room = [from, (style + STYLE) * scale];
         write(word, &font, room, baseline, target, fonts)?;
         let mut right = (keep - 4.0) * scale;
+        if bar.has_dashboards {
+            let from = if bar.can_go_back { BUTTON } else { 0.0 };
+            let mut pen = Pen { target, scale };
+            pen.fill([from + 4.0, top + 6.0, keep, height - 6.0], FAINT)?;
+            pen.grid([from + 20.0, middle], LIGHT)?;
+            left = from + 34.0;
+            right -= 4.0 * scale;
+        }
         let (at, count) = bar.at;
         if at > 0 {
             let position = alloc::format!("{at} of {count}");
-            let wide: f32 = position.chars().map(|c| fonts.advance(&font, c)).sum();
-            right -= wide;
-            let room = [right, right + wide + 1.0];
-            write(&position, &font, room, baseline, target, fonts)?;
-            right -= 12.0 * scale;
+            let wide = |text: &str| text.chars().map(|c| fonts.advance(&font, c)).sum::<f32>();
+            let from = right - wide(&position);
+            let end = from - 8.0 * scale;
+            // It gives way where next to nothing of the title would be left.
+            if end - left * scale >= wide(&bar.title).min(TITLE * scale) {
+                let room = [from, right + 1.0];
+                write(&position, &font, room, baseline, target, fonts)?;
+                right = end;
+            }
         }
         let room = [left * scale, right];
         write(&bar.title, &font, room, baseline, target, fonts)
@@ -367,6 +402,15 @@ impl<D: DrawTarget<Color: PanelColor>> Pen<'_, D> {
             (1.0, 3.0, 10.0),
         ] {
             self.fill([x - half, y + from, x + half, y + to], color)?;
+        }
+        Ok(())
+    }
+
+    /// Four tiles around `at`, as dashboards have them.
+    fn grid(&mut self, [x, y]: [f32; 2], color: [u8; 3]) -> Result<(), D::Error> {
+        for (left, top) in [(-8.0, -8.0), (1.0, -8.0), (-8.0, 1.0), (1.0, 1.0)] {
+            let (left, top) = (x + left, y + top);
+            self.fill([left, top, left + 7.0, top + 7.0], color)?;
         }
         Ok(())
     }

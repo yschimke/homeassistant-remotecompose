@@ -1,5 +1,9 @@
-//! The list of card styles that the overlay's button opens, over the whole screen. The panel draws it
-//! itself, so it is there with any integration, and when a style's designs are not.
+//! The list that a button of the overlay opens, over the whole screen: the card styles, or the
+//! dashboards. The panel draws it itself, so it is there with any integration, and when what was picked
+//! can't be fetched.
+use alloc::string::String;
+use alloc::vec::Vec;
+
 use embedded_graphics::draw_target::DrawTarget;
 use rc_player::{Fonts, PanelColor, TouchEvent, TouchPhase};
 use terrazzo_wall_client::{RECOMMENDED, STYLES};
@@ -22,7 +26,7 @@ const INSET: f32 = 10.0;
 const WIDE: f32 = 190.0;
 
 /// What a touch on it asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Picked {
     /// Nothing yet.
     Kept,
@@ -32,14 +36,65 @@ pub(crate) enum Picked {
     Close,
     /// This style's id.
     Style(&'static str),
+    /// This dashboard's `url_path`.
+    Dashboard(String),
+}
+
+/// What there is to pick from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum List {
+    Styles,
+    /// Each one's `url_path` and title.
+    Dashboards(Vec<(String, String)>),
+}
+
+impl List {
+    fn len(&self) -> usize {
+        match self {
+            Self::Styles => STYLES.len(),
+            Self::Dashboards(dashboards) => dashboards.len(),
+        }
+    }
+
+    /// How many of them come first, on pages of their own.
+    fn recommended(&self) -> usize {
+        match self {
+            Self::Styles => RECOMMENDED,
+            Self::Dashboards(_) => 0,
+        }
+    }
+
+    /// One's id and name.
+    fn get(&self, at: usize) -> Option<(&str, &str)> {
+        match self {
+            Self::Styles => STYLES.get(at).copied(),
+            Self::Dashboards(dashboards) => {
+                let (path, title) = dashboards.get(at)?;
+                Some((path, if title.is_empty() { path } else { title }))
+            }
+        }
+    }
+
+    fn picked(&self, at: usize) -> Picked {
+        match self {
+            Self::Styles => STYLES.get(at).map(|(id, _)| Picked::Style(id)),
+            Self::Dashboards(dashboards) => dashboards
+                .get(at)
+                .map(|(path, _)| Picked::Dashboard(path.clone())),
+        }
+        .unwrap_or(Picked::Kept)
+    }
 }
 
 #[derive(Debug)]
 pub(crate) struct Picker {
+    list: List,
     /// The screen's width and height in dp.
     size: [f32; 2],
     font_scale: f32,
     page: usize,
+    /// Counts the changes of the list.
+    revision: u32,
     /// Where the finger came down.
     start: Option<TouchEvent>,
     /// Since the first frame after the last touch.
@@ -47,22 +102,44 @@ pub(crate) struct Picker {
 }
 
 impl Picker {
-    /// Opens it where the style in use is.
-    pub(crate) fn new(size: [f32; 2], font_scale: f32, style: &str) -> Self {
+    /// Opens it where the one in use is.
+    pub(crate) fn new(list: List, size: [f32; 2], font_scale: f32, in_use: &str) -> Self {
         let mut picker = Self {
+            list,
             size,
             font_scale,
             page: 0,
+            revision: 0,
             start: None,
             since: None,
         };
-        let at = STYLES.iter().position(|(id, _)| *id == style);
+        let mut all = 0..picker.list.len();
+        let at = all.find(|at| picker.list.get(*at).is_some_and(|(id, _)| id == in_use));
         let holds = |page: &usize| {
             let (first, end) = picker.range(*page);
             at.is_some_and(|at| (first..end).contains(&at))
         };
         picker.page = (0..picker.pages()).find(holds).unwrap_or(0);
         picker
+    }
+
+    pub(crate) fn list(&self) -> &List {
+        &self.list
+    }
+
+    /// Takes the dashboards as they are now, if it is a list of those. True if that changes it.
+    pub(crate) fn renew(&mut self, now: &[(String, String)]) -> bool {
+        match &mut self.list {
+            List::Dashboards(dashboards) if dashboards != now => {
+                *dashboards = now.to_vec();
+                self.revision = self.revision.wrapping_add(1);
+                self.page = self.page.min(self.pages().saturating_sub(1));
+                // A finger that is down was on what may be elsewhere now.
+                self.start = None;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// How many tiles there are across and down.
@@ -80,45 +157,47 @@ impl Picker {
 
     /// How many pages have the recommended ones, which share none with the others.
     fn recommended(&self) -> usize {
-        RECOMMENDED.div_ceil(self.on_a_page())
+        self.list.recommended().div_ceil(self.on_a_page())
     }
 
     fn pages(&self) -> usize {
-        let others = STYLES.len().saturating_sub(RECOMMENDED);
+        let others = self.list.len().saturating_sub(self.list.recommended());
         let others = others.div_ceil(self.on_a_page());
-        self.recommended().saturating_add(others)
+        self.recommended().saturating_add(others).max(1)
     }
 
-    /// Which of the styles a page has, from the first to before the last.
+    /// Which of them a page has, from the first to before the last.
     fn range(&self, page: usize) -> (usize, usize) {
         let (count, recommended) = (self.on_a_page(), self.recommended());
         let (from, end) = match page.checked_sub(recommended) {
-            None => (page.saturating_mul(count), RECOMMENDED),
+            None => (page.saturating_mul(count), self.list.recommended()),
             Some(page) => (
-                RECOMMENDED.saturating_add(page.saturating_mul(count)),
-                STYLES.len(),
+                self.list
+                    .recommended()
+                    .saturating_add(page.saturating_mul(count)),
+                self.list.len(),
             ),
         };
         (from, from.saturating_add(count).min(end))
     }
 
-    /// The page's styles, each with its tile, in dp.
-    fn tiles(&self) -> impl Iterator<Item = (&'static str, &'static str, Area)> {
+    /// Where the page's are in the list, each with its tile, in dp.
+    fn tiles(&self) -> impl Iterator<Item = (usize, Area)> {
         let [across, _] = self.grid();
         let [width, _] = self.size;
         let wide = (width - GAP) / across as f32;
         let (from, end) = self.range(self.page);
-        let styles = STYLES.get(from..end).unwrap_or_default();
-        styles.iter().enumerate().map(move |(n, (id, name))| {
+        (from..end).enumerate().map(move |(n, at)| {
             let column = n.checked_rem(across).unwrap_or(0) as f32;
             let row = n.checked_div(across).unwrap_or(0) as f32;
             let (left, top) = (GAP + column * wide, GAP + row * (ROW + GAP));
-            (*id, *name, [left, top, left + wide - GAP, top + ROW])
+            (at, [left, top, left + wide - GAP, top + ROW])
         })
     }
 
-    pub(crate) fn page(&self) -> usize {
-        self.page
+    /// Which tiles it has: the revision of the list and the page.
+    pub(crate) fn face(&self) -> (u32, usize) {
+        (self.revision, self.page)
     }
 
     fn turn(&mut self, forward: bool) -> Picked {
@@ -174,8 +253,8 @@ impl Picker {
             };
         }
         let mut tiles = self.tiles();
-        let tapped = tiles.find(|(_, _, area)| is_in(*area, start.x, start.y));
-        tapped.map_or(Picked::Kept, |(id, _, _)| Picked::Style(id))
+        let tapped = tiles.find(|(_, area)| is_in(*area, start.x, start.y));
+        tapped.map_or(Picked::Kept, |(at, _)| self.list.picked(at))
     }
 
     /// Whether nobody has touched it for long enough.
@@ -191,10 +270,10 @@ impl Picker {
         u32::try_from(left).unwrap_or(u32::MAX)
     }
 
-    /// Draws it over the whole screen, with the style in use outlined.
+    /// Draws it over the whole screen, with the one in use outlined.
     pub(crate) fn draw<D, F: Fonts>(
         &self,
-        style: &str,
+        in_use: &str,
         scale: f32,
         target: &mut D,
         fonts: &F,
@@ -208,10 +287,13 @@ impl Picker {
         let font = font(TEXT * scale * self.font_scale);
         let metrics = fonts.metrics(&font);
         let baseline = |middle: f32| middle * scale + (metrics.ascent - metrics.descent) / 2.0;
-        for (id, name, tile) in self.tiles() {
+        for (at, tile) in self.tiles() {
+            let Some((id, name)) = self.list.get(at) else {
+                continue;
+            };
             let [left, top, right, bottom] = tile;
             let mut pen = Pen { target, scale };
-            if id == style {
+            if id == in_use {
                 pen.fill(tile, ACCENT)?;
                 let inner = [left + LINE, top + LINE, right - LINE, bottom - LINE];
                 pen.fill(inner, GROUND)?;
@@ -249,10 +331,10 @@ impl Picker {
             false,
             color(number < pages),
         )?;
-        let title = if self.page < self.recommended() {
-            "Recommended"
-        } else {
-            "More styles"
+        let title = match &self.list {
+            List::Dashboards(_) => "Dashboards",
+            List::Styles if self.page < self.recommended() => "Recommended",
+            List::Styles => "More styles",
         };
         let position = alloc::format!("{number} of {pages}");
         let wide: f32 = position.chars().map(|c| fonts.advance(&font, c)).sum();
@@ -266,8 +348,6 @@ impl Picker {
 
 #[cfg(test)]
 mod tests {
-    use alloc::vec::Vec;
-
     use rc_device::MonoFonts;
 
     use super::*;
@@ -282,24 +362,59 @@ mod tests {
         ([400.0, 240.0], 1.0),
     ];
 
-    fn pages(size: [f32; 2], font_scale: f32) -> Vec<Picker> {
-        let count = Picker::new(size, font_scale, "").pages();
-        let on = |page| Picker {
-            page,
-            ..Picker::new(size, font_scale, "")
-        };
+    fn pages(list: &List, size: [f32; 2], font_scale: f32) -> Vec<Picker> {
+        let first = || Picker::new(list.clone(), size, font_scale, "");
+        let count = first().pages();
+        let on = |page| Picker { page, ..first() };
         (0..count).map(on).collect()
     }
 
     #[test]
     fn every_style_is_on_one_page_in_order() {
         for (size, font_scale) in SIZES {
-            let pages = pages(size, font_scale);
-            let shown: Vec<_> = pages.iter().flat_map(Picker::tiles).collect();
-            let shown: Vec<_> = shown.iter().map(|(id, name, _)| (*id, *name)).collect();
+            let pages = pages(&List::Styles, size, font_scale);
+            let shown = pages.iter().flat_map(Picker::tiles);
+            let shown: Vec<_> = shown.filter_map(|(at, _)| List::Styles.get(at)).collect();
             assert_eq!(shown, STYLES, "{size:?}");
         }
-        assert_eq!(pages(LARGE.0, LARGE.1).len(), 3);
+        assert_eq!(pages(&List::Styles, LARGE.0, LARGE.1).len(), 3);
+    }
+
+    fn dashboards(count: usize) -> List {
+        let name = |n| (alloc::format!("d{n}"), alloc::format!("Dashboard {n}"));
+        List::Dashboards((0..count).map(name).collect())
+    }
+
+    #[test]
+    fn every_dashboard_is_on_one_page_in_order() {
+        for (size, font_scale) in SIZES {
+            for count in [0, 1, 12, 13, 40] {
+                let pages = pages(&dashboards(count), size, font_scale);
+                let shown = pages.iter().flat_map(Picker::tiles);
+                let shown: Vec<_> = shown.map(|(at, _)| at).collect();
+                assert_eq!(shown, (0..count).collect::<Vec<_>>(), "{size:?}");
+                assert!(!pages.is_empty());
+            }
+        }
+        assert_eq!(pages(&dashboards(12), LARGE.0, LARGE.1).len(), 1);
+    }
+
+    #[test]
+    fn a_dashboard_without_a_title_has_its_path() {
+        let list = List::Dashboards(alloc::vec![("wall".into(), String::new())]);
+        assert_eq!(list.get(0), Some(("wall", "wall")));
+    }
+
+    #[test]
+    fn a_shorter_list_goes_to_a_page_it_has() {
+        let mut picker = Picker::new(dashboards(13), LARGE.0, LARGE.1, "d12");
+        assert_eq!(picker.page, 1);
+        let List::Dashboards(fewer) = dashboards(3) else {
+            return;
+        };
+        assert!(picker.renew(&fewer));
+        assert!(!picker.renew(&fewer));
+        assert_eq!(picker.page, 0);
     }
 
     #[test]
@@ -309,8 +424,9 @@ mod tests {
             let fonts = PanelFonts::for_scale(MonoFonts, scale, font_scale);
             let font = font(TEXT * scale * font_scale);
             let metrics = fonts.metrics(&font);
-            for picker in pages(size, font_scale) {
-                for (_, name, [left, top, right, bottom]) in picker.tiles() {
+            for picker in pages(&List::Styles, size, font_scale) {
+                for (at, [left, top, right, bottom]) in picker.tiles() {
+                    let (_, name) = STYLES[at];
                     let wide: f32 = name.chars().map(|c| fonts.advance(&font, c)).sum();
                     let room = (right - left - INSET - LINE) * scale;
                     assert!(wide <= room, "{name} at {size:?}: {wide} in {room}");
@@ -324,7 +440,7 @@ mod tests {
 
     #[test]
     fn it_opens_where_the_style_in_use_is() {
-        let page = |style| Picker::new(LARGE.0, LARGE.1, style).page;
+        let page = |style| Picker::new(List::Styles, LARGE.0, LARGE.1, style).page;
         assert_eq!(page("lcd"), 0);
         assert_eq!(page("expressive"), 1);
         assert_eq!(page("rugged"), 2);

@@ -335,6 +335,8 @@ pub struct WallClient {
     /// Taps wait here for the host to come round: they go before the next poll.
     taps: VecDeque<Request>,
     dashboards: Vec<(String, String)>,
+    /// Somebody looks at that list, so it is asked for again.
+    is_list_due: bool,
     dashboard: String,
     /// Each view's title and path.
     views: Vec<(String, String)>,
@@ -397,6 +399,7 @@ impl WallClient {
             events: VecDeque::new(),
             taps: VecDeque::new(),
             dashboards: Vec::new(),
+            is_list_due: false,
             dashboard: String::new(),
             views: Vec::new(),
             subviews: Vec::new(),
@@ -570,7 +573,7 @@ impl WallClient {
         if self.reports.is_first() && self.config.identity.is_some() {
             return Step::Request(self.report());
         }
-        if self.dashboards.is_empty() {
+        if self.dashboards.is_empty() || self.is_list_due {
             let mut path = format!("{API}/dashboards");
             if let Some(who) = self.config.identity.as_ref().filter(|_| self.is_known()) {
                 path.push_str(&format!("?panel={}", encode(&who.id)));
@@ -638,6 +641,13 @@ impl WallClient {
         }
         if request.place != self.place {
             return;
+        }
+        if matches!(request.kind, Kind::Dashboards) {
+            self.is_list_due = false;
+            if status != 200 && !self.dashboards.is_empty() {
+                // The list from before is good enough, and the next poll says what is wrong.
+                return;
+            }
         }
         if let Kind::Picture(key, address) = &request.kind
             && status != 0
@@ -759,6 +769,16 @@ impl WallClient {
     /// The dashboards this user can see, as (`url_path`, title).
     pub fn dashboards(&self) -> &[(String, String)] {
         &self.dashboards
+    }
+
+    /// Asks for that list again, as it may be from long ago. The one from before stays until then.
+    pub fn refresh_dashboards(&mut self) {
+        self.is_list_due = true;
+    }
+
+    /// Whether the list is to be asked for again. A poll the host is holding should give way to that.
+    pub fn is_list_due(&self) -> bool {
+        self.is_list_due
     }
 
     /// The dashboard in use, its views as (title, path), and the view showing.
@@ -975,6 +995,8 @@ impl WallClient {
         self.way_back.clear();
         self.config.view = 0;
         self.leave_place();
+        // It was for choosing this one, which goes first now.
+        self.is_list_due = false;
         true
     }
 
