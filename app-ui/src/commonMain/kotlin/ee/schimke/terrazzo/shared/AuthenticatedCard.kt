@@ -1,6 +1,7 @@
 package ee.schimke.terrazzo.shared
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -252,7 +253,8 @@ internal fun AuthenticatedCard(
                 }),
           )
         Box(tap.modifier) {
-          drawLeaf()
+          // A card can have host controls below its drawing.
+          Column { drawLeaf() }
           with(tap) { Ripple() }
         }
       }
