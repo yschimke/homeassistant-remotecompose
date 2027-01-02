@@ -1244,3 +1244,114 @@ fn a_style_is_picked_only_from_the_page_of_the_list_that_is_on_the_glass() {
     tap_at(&mut on.0, CLASSIC, 610);
     assert!(on.0.picked_style().is_some());
 }
+
+/// A finger that goes this far aside, in so many steps, and is back where it came down as it goes up.
+fn strays(panel: &mut WallPanel<Rgb565>, (x, y): (f32, f32), [across, down]: [f32; 2]) {
+    touch(panel, TouchPhase::Down, x, y);
+    for part in [0.5, 1.0, 0.5, 0.0] {
+        touch(panel, TouchPhase::Drag, x + across * part, y + down * part);
+    }
+    touch(panel, TouchPhase::Up, x, y);
+}
+
+/// Each way a finger can stray without turning the page, from just too far for a tap on.
+const ASIDE: [[f32; 2]; 8] = [
+    [9.0, 0.0],
+    [-9.0, 0.0],
+    [0.0, 9.0],
+    [0.0, -9.0],
+    [55.0, 0.0],
+    [-55.0, 0.0],
+    [30.0, 30.0],
+    [-20.0, 19.0],
+];
+/// A press that isn't steady.
+const WOBBLES: [[f32; 2]; 4] = [[4.0, 0.0], [-6.0, 2.0], [5.0, -5.0], [0.0, 6.0]];
+/// The controls' button.
+const BUTTON: (f32, f32) = (80.0, 50.0);
+
+#[test]
+fn a_finger_that_was_aside_and_comes_back_does_not_tap_a_card() {
+    // With no other screen, and with one that isn't ready.
+    for screens in [1, 3] {
+        for aside in ASIDE {
+            let (mut panel, mut screen) = started(screens);
+            strays(&mut panel, BUTTON, aside);
+            assert!(!panel.is_waiting(), "{aside:?} with {screens}");
+            draw(&mut panel, &mut screen, 1000);
+            assert!(!has_bar(&screen), "{aside:?} with {screens}");
+            assert_eq!(panel.client().screen(), Some("s0"));
+            // The next one does.
+            tap(&mut panel, BUTTON.0, BUTTON.1);
+            assert!(posted(&mut panel).0.contains("/actions/"));
+        }
+    }
+}
+
+#[test]
+fn a_press_that_wobbles_is_a_tap() {
+    for aside in WOBBLES {
+        let (mut panel, mut screen) = started(3);
+        strays(&mut panel, BUTTON, aside);
+        assert!(posted(&mut panel).0.contains("/actions/"), "{aside:?}");
+        strays(&mut panel, FREE, aside);
+        draw(&mut panel, &mut screen, 1000);
+        assert!(has_bar(&screen), "{aside:?}");
+        strays(&mut panel, (372.0, 376.0), aside);
+        assert_eq!(panel.client().screen(), Some("s1"), "{aside:?}");
+    }
+}
+
+#[test]
+fn a_finger_that_was_aside_and_comes_back_presses_no_button_of_the_bar() {
+    let next = (372.0, 376.0);
+    for aside in ASIDE {
+        for button in [next, PIN_AT_1, DASHBOARDS] {
+            let (mut panel, mut screen) = started(3);
+            tap(&mut panel, FREE.0, FREE.1);
+            draw(&mut panel, &mut screen, 100);
+            let before = screen.pixels.clone();
+            strays(&mut panel, button, aside);
+            draw(&mut panel, &mut screen, 200);
+            assert!(screen.pixels == before, "{aside:?} on {button:?}");
+            assert_eq!(panel.client().screen(), Some("s0"));
+            assert_eq!(panel.picked_bar(), None);
+        }
+    }
+}
+
+#[test]
+fn a_finger_that_was_aside_and_comes_back_picks_nothing_from_a_list() {
+    for aside in ASIDE {
+        let (mut panel, _) = choosing();
+        strays(&mut panel, D2, aside);
+        assert_eq!(panel.client().place().0, "d", "{aside:?}");
+        strays(&mut panel, D2, [5.0, -4.0]);
+        assert_eq!(panel.client().place().0, "d2");
+
+        // The same in dp.
+        let aside = aside.map(|by| by * 1.5);
+        let mut on = picking();
+        let list = on.1.pixels.clone();
+        for at in [CLASSIC, CLOSE, NEXT] {
+            strays(&mut on.0, at, aside);
+        }
+        assert_eq!(on.0.picked_style(), None, "{aside:?}");
+        show_at(&mut on, 300);
+        assert!(on.1.pixels == list, "{aside:?}");
+    }
+}
+
+#[test]
+fn a_slider_follows_a_finger_there_and_back() {
+    let (mut panel, mut screen) = started(2);
+    let red = color(0xFF_0000);
+    touch(&mut panel, TouchPhase::Down, 100.0, 150.0);
+    touch(&mut panel, TouchPhase::Drag, 300.0, 150.0);
+    draw(&mut panel, &mut screen, 1000);
+    assert_eq!(at(&screen, 240, 150), red);
+    touch(&mut panel, TouchPhase::Drag, 200.0, 150.0);
+    touch(&mut panel, TouchPhase::Up, 200.0, 150.0);
+    draw(&mut panel, &mut screen, 2000);
+    assert!(at(&screen, 140, 150) == red && at(&screen, 240, 150) != red);
+}

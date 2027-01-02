@@ -56,6 +56,9 @@ pub struct Touches {
     first: usize,
     count: usize,
     finger: Finger,
+    /// Where it came down, and how far from there it has been in the moves that stay.
+    start: [f32; 2],
+    furthest: f32,
     /// How a finger that was found after a gap began, until it is known whether that was there, and when
     /// it was found.
     found: Option<(Entry, u64)>,
@@ -96,6 +99,8 @@ impl Touches {
             first: 0,
             count: 0,
             finger: Finger::Up,
+            start: [0.0; 2],
+            furthest: 0.0,
             found: None,
             looked_at: None,
             taken_at: 0,
@@ -166,6 +171,8 @@ impl Touches {
 
     /// A finger came down.
     fn begin(&mut self, entry: Entry) {
+        self.start = [entry.touch.x, entry.touch.y];
+        self.furthest = 0.0;
         // With room for its end.
         self.finger = if MOST.saturating_sub(self.count) >= 2 {
             self.push(entry);
@@ -197,8 +204,14 @@ impl Touches {
         Some(seen)
     }
 
-    /// Puts a move in the place of the last, if that came just before it. What is before that one
-    /// stays, so a finger that goes far and comes back is still known to have been there.
+    /// How far this is from where the finger came down, along the axis where that is more.
+    fn far(&self, touch: TouchEvent) -> f32 {
+        let [x, y] = self.start;
+        (touch.x - x).abs().max((touch.y - y).abs())
+    }
+
+    /// Puts a move in the place of the last, if that came just before it. Where the finger was furthest
+    /// from its start stays, however soon it came back: it was no tap then.
     fn replace(&mut self, entry: Entry) -> bool {
         let at = |back: usize| {
             let nth = self.count.checked_sub(back)?;
@@ -210,6 +223,11 @@ impl Touches {
         let Some(since) = self.entries.get(before).map(|before| before.at) else {
             return false;
         };
+        let far = self.entries.get(last).map(|last| self.far(last.touch));
+        if let Some(far) = far.filter(|&far| far > self.furthest && far > self.far(entry.touch)) {
+            self.furthest = far;
+            return false;
+        }
         match self.entries.get_mut(last) {
             Some(last)
                 if last.touch.phase == TouchPhase::Drag && entry.at.wrapping_sub(since) < APART =>
@@ -314,6 +332,46 @@ mod tests {
         touches.look(touch(TouchPhase::Up, 0.0), 220);
         let seen = all(&mut touches, 300);
         assert!(seen.iter().any(|seen| seen.touch.x >= 160.0), "{seen:?}");
+    }
+
+    #[test]
+    fn a_finger_that_is_back_at_once_has_been_there_too() {
+        // Each time at another moment of the 40 ms that one move is left of.
+        for before in 0..5_u64 {
+            let mut touches = Touches::new();
+            touches.look(None, 0);
+            touches.look(touch(TouchPhase::Down, 0.0), 10);
+            let mut now = 10;
+            for _ in 0..before {
+                now += 10;
+                touches.look(touch(TouchPhase::Drag, 1.0), now);
+            }
+            for x in [9.0, 20.0, 11.0, 2.0, 0.0] {
+                now += 10;
+                touches.look(touch(TouchPhase::Drag, x), now);
+            }
+            touches.look(touch(TouchPhase::Up, 0.0), now + 10);
+            let seen = all(&mut touches, 300);
+            assert!(seen.iter().any(|seen| seen.touch.x == 20.0), "{seen:?}");
+        }
+    }
+
+    #[test]
+    fn a_finger_that_trembles_takes_little_more_room() {
+        let mut touches = Touches::new();
+        touches.look(None, 0);
+        touches.look(touch(TouchPhase::Down, 0.0), 10);
+        for step in 1..120_u64 {
+            let x = [0.0, 3.0, 1.0, 5.0, 2.0, 6.0, 1.0][step as usize % 7];
+            touches.look(touch(TouchPhase::Drag, x), 10 + step * 10);
+        }
+        touches.look(touch(TouchPhase::Up, 1.0), 1300);
+        let seen = all(&mut touches, 1400);
+        assert_eq!(
+            seen.last().map(|seen| seen.touch.phase),
+            Some(TouchPhase::Up)
+        );
+        assert!(seen.len() < 40, "{}", seen.len());
     }
 
     /// When a finger began that was found after a gap, and then did this, a look each 10 ms.

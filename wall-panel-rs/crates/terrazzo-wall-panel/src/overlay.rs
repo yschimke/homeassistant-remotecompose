@@ -239,19 +239,21 @@ impl Overlay {
             Finger::Button(down, start) => {
                 let (down, start) = (*down, *start);
                 let strayed = (touch.x - start.x).abs().max((touch.y - start.y).abs());
-                if down == Button::Dashboards && (strayed > SLOP || touch.phase == TouchPhase::Drag)
-                {
-                    if strayed > SLOP {
-                        self.finger = Finger::Elsewhere {
-                            start,
-                            is_bar: true,
-                            shows: false,
-                        };
-                    }
+                if strayed > SLOP {
+                    // It presses nothing any more, also if it comes back.
+                    self.finger = Finger::Elsewhere {
+                        start,
+                        is_bar: true,
+                        shows: false,
+                    };
                     return Touched::Bar;
                 }
                 if touch.phase == TouchPhase::Drag {
-                    return Touched::Kept;
+                    return if down == Button::Dashboards {
+                        Touched::Bar
+                    } else {
+                        Touched::Kept
+                    };
                 }
                 self.finger = Finger::Up;
                 if touch.phase == TouchPhase::Up && button == Some(down) {
