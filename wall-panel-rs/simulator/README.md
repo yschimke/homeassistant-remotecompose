@@ -123,6 +123,48 @@ panel differs isn't known. Sooner goes as far as the blank lines above a picture
 Stay within about 350: at 700, a driver that doesn't reckon from the time slips too. What to look for is not
 only a plain run that slips, but also a real stall that is no longer put right.
 
+## Would another chip be faster?
+
+`estimate.py` guesses how long the same screens take on other boards, to choose hardware by:
+
+```sh
+./estimate.py wall-panel.elf --save runs     # the firmware of bench.py, some minutes
+./estimate.py --runs runs                    # again, after a change to chips.json
+```
+
+It is a rough guide and nothing more. The firmware stays the ESP32-S3's. The simulator runs it with the
+memory and caches of the other chip, and the script then scales what isn't waiting by the processor's clock and
+CoreMark, and what draws by the number of pixels. What graphics hardware could save is a guess, and the player
+uses none yet: the column `memory and CPU` is without it. [`chips.json`](chips.json) has all the numbers.
+
+Mean times in ms, best case to worst, with the firmware of 2027-01-02 at a scale of 1:
+
+| Board | Graphics hardware | Whole screen | Without it | One reading |
+|---|---|---:|---:|---:|
+| Yours: Waveshare 7", ESP32-S3 | none | 144 | 144 | 32 |
+| VIEWE 4.3", ESP32-S31 | 2d | 25-57 | 38-64 | 7-13 |
+| Waveshare 4" wall box, ESP32-P4 | 2d | 25-69 | 38-77 | 6-14 |
+| Waveshare 7B, ESP32-P4 | 2d | 29-81 | 45-91 | 7-15 |
+| Waveshare 8" or 10.1" cased, ESP32-P4 | 2d | 46-132 | 73-149 | 9-21 |
+| ST STM32U5G9J-DK2, 5" | 2.5d-vector | 15-31 | 52 | 8-10 |
+| ST STM32H7S78-DK, 5" | 2.5d | 9-28 | 21-45 | 3-7 |
+| ST STM32N6570-DK, 5" | 2.5d | 6-13 | 13-20 | 2-4 |
+| Raspberry Pi 4 and Touch Display 2, 7" | none | 17-22 | 17-22 | 3 |
+| Round 1.75" AMOLED, ESP32-S3 | none | 101 | 101 | 27 |
+| Round 1.75" AMOLED knob, ESP32-P4 | 2d | 12-31 | 17-34 | 5-9 |
+| Round 3.4", ESP32-P4 | 2d | 30-84 | 46-95 | 7-15 |
+| Square 2.16" AMOLED, LilyGO T-Display SF32 | 2.5d | 32-42 | 55 | 12-14 |
+| Round 1.4" AMOLED, Ambiq Apollo510 kit | 2.5d-vector | 7-12 | 19 | 4-5 |
+
+What speaks for and against them:
+
+- An ESP32-P4 that fills 768 KB of PSRAM by itself [took 11.4 ms](https://github.com/esp-rs/esp-hal/pull/7152).
+  Here the same clearing takes 8 to 19 ms on it, so the truth is between the two ends.
+- In LVGL's benchmark at 800x480, an ESP32-P4 is said to be at least 2.4 times as fast as an ESP32-S3. Here it is
+  2.5 to 5 times, so expect the slower end.
+- The display's rows are still copied by a core here, which an ESP32-P4's screen wouldn't need.
+- A round AMOLED gets its picture over four wires, about 11 ms for all of it, which isn't counted.
+
 ## What is the same as on the board
 
 | | |
