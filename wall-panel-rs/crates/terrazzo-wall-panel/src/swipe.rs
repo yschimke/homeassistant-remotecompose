@@ -68,16 +68,22 @@ impl Sliding {
         self.furthest = self.furthest.max((x - self.start).abs());
     }
 
+    fn is_there(&self, forward: bool) -> bool {
+        let [left, right] = self.is_there;
+        if forward { right } else { left }
+    }
+
+    /// Which screen is beside the one on the glass. One of them is there: on the side of another, that
+    /// one stays, with nothing of it to be seen.
     fn is_forward(&self) -> bool {
-        self.x < self.start
+        let forward = self.x < self.start;
+        forward == self.is_there(forward)
     }
 
     /// How far the screens are from their place. It starts from nothing, though the finger has gone a
     /// bit by then.
     fn far(&self) -> f32 {
-        let [left, right] = self.is_there;
-        let is_there = if self.is_forward() { right } else { left };
-        if is_there {
+        if self.is_there(self.x < self.start) {
             ((self.x - self.start).abs() - SLOP).max(0.0)
         } else {
             0.0

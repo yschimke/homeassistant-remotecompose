@@ -975,7 +975,8 @@ fn to_a_screen_that_isnt_ready_the_page_turns_at_once() {
     touch(&mut panel, TouchPhase::Drag, 150.0, 20.0);
     assert_eq!(slide(&mut panel, 100), Some((true, 42)));
     touch(&mut panel, TouchPhase::Drag, 300.0, 20.0);
-    assert_eq!(slide(&mut panel, 110), Some((false, 0)));
+    // The host is told so for the one that was there: it may have no frame for the other.
+    assert_eq!(slide(&mut panel, 110), Some((true, 0)));
     touch(&mut panel, TouchPhase::Up, 300.0, 20.0);
     settle(&mut panel, 120);
     assert_eq!(panel.client().position(), (0, 3));
