@@ -269,6 +269,9 @@ object HaStateColor {
     }
   }
 
+  /** The colour of the [index]th line of a chart of several entities, as Home Assistant's are. */
+  fun seriesColor(index: Int): Color = StatePalette[index % StatePalette.size]
+
   /** An off state on a history bar: there, but not asking to be looked at. */
   private val MutedState = Neutral.copy(alpha = 0.6f)
 

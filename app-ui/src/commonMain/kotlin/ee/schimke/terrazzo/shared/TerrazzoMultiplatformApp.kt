@@ -64,11 +64,14 @@ import ee.schimke.ha.client.listRenderableDashboards
 import ee.schimke.ha.client.stateSnapshots
 import ee.schimke.ha.design.cardFingerprint
 import ee.schimke.ha.model.*
+import ee.schimke.ha.rc.CardDetails
+import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.formatState
 import ee.schimke.ha.rc.icons.HaIconMap
 import ee.schimke.ha.rc.icons.mdi.MdiIcons
 import ee.schimke.terrazzo.dashboard.AgentEditScreen
 import ee.schimke.terrazzo.dashboard.CHAT_WITH_AGENT
+import ee.schimke.terrazzo.dashboard.CardDetailsSaver
 import ee.schimke.terrazzo.dashboard.DashboardAgentDraft
 import ee.schimke.terrazzo.dashboard.DashboardDraftEditor
 import ee.schimke.terrazzo.dashboard.DashboardListState
@@ -2013,6 +2016,19 @@ private fun LiveDashboard(
       scope.launch { notices.showSnackbar("Could not open Home Assistant in your browser.") }
     }
   }
+  // A card with several entities, whose details show them together.
+  var cardDetails by
+    rememberSaveable(path, stateSaver = CardDetailsSaver) { mutableStateOf<CardDetails?>(null) }
+  /** Home Assistant's history page: its own frontend goes there, a browser opens it otherwise. */
+  fun openHistory(historyPath: String) {
+    if (connection.hostedAction?.invoke(cardActionPayload(HaAction.Navigate(historyPath))) == true)
+      return
+    try {
+      uriHandler.openUri(connection.config.baseUrl.trimEnd('/') + historyPath)
+    } catch (_: Exception) {
+      scope.launch { notices.showSnackbar("Could not open Home Assistant in your browser.") }
+    }
+  }
   /** The panel's own dialog inside Home Assistant; the app's anywhere else. */
   fun moreInfo(entityId: String) {
     val payload = buildJsonObject {
@@ -2115,6 +2131,16 @@ private fun LiveDashboard(
     return
   }
   val current = dashboard
+  cardDetails?.let { details ->
+    CardDetailsDialog(
+      details,
+      snapshot,
+      remember(connection) { connection.client.historyLoader() },
+      onEntity = ::moreInfo,
+      onOpenInHomeAssistant = { openHistory(details.historyPath) },
+      onDismiss = { cardDetails = null },
+    )
+  }
   detailsOf?.let { entityId ->
     DeviceDetailsDialog(
       entityId,
@@ -2162,6 +2188,7 @@ private fun LiveDashboard(
                 offerCustomCards = true,
                 customizing = customizing,
                 onMoreInfo = ::moreInfo,
+                onDetails = { cardDetails = it },
                 onAction = ::dispatch,
                 onToggle = { entityId ->
                   dispatch(

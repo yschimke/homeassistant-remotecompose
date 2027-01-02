@@ -78,6 +78,7 @@ import ee.schimke.ha.model.displayName
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.temperatureUnitFor
 import ee.schimke.ha.rc.HaStateColor
+import ee.schimke.ha.rc.cardDetails
 import ee.schimke.terrazzo.core.session.DemoData
 import ee.schimke.terrazzo.core.session.HaSession
 import ee.schimke.terrazzo.widget.LAUNCHER_CELL_HEIGHT_DP
@@ -89,10 +90,10 @@ import kotlin.time.Instant
  * A card's history, opened from its long-press actions. Three stacked regions:
  * 1. The card as the dashboard draws it, so the history below is read against what the user
  *    pressed. Sizing it for the launcher is the install sheet's job, not this screen's.
- * 2. A historical chart per entity the card references. Numeric entities (sensors) and those whose
- *    readings are attributes (thermostats, dimmable lights, covers) draw a line chart; everything
- *    else (switches, binary sensors) draws an on/off-style state timeline. A range selector
- *    re-fetches over 24 h / 3 d / 7 d.
+ * 2. For a card of several entities, their history together ([CardHistory]); for one, its own
+ *    chart. Numeric entities (sensors) and those whose readings are attributes (thermostats,
+ *    dimmable lights, covers) draw a line chart; everything else (switches, binary sensors) draws
+ *    an on/off-style state timeline. A range selector re-fetches over 24 h / 3 d / 7 d.
  * 3. For live instances, a link to the entity in Home Assistant's own history view.
  *
  * Everything else a card offers (home screen, watch, style, Card Studio) lives in its actions
@@ -120,7 +121,8 @@ fun CardHistoryScreen(
   // The end of the charts' window; a frozen clock in previews.
   nowMs: () -> Long = System::currentTimeMillis,
 ) {
-  val entityIds = remember(card) { card.chartedEntityIds() }
+  val details = remember(card, snapshot) { cardDetails(card, snapshot) }
+  val entityIds = details?.entityIds.orEmpty()
   var hours by rememberSaveable { mutableIntStateOf(24) }
 
   // Skinned in the card style, as the more-info sheet is: the card above sits on its own dashboard
@@ -160,7 +162,17 @@ fun CardHistoryScreen(
       ) {
         DashboardCardPreview(session, card, snapshot)
 
-        if (entityIds.isEmpty()) {
+        if (details != null && details.series.size > 1) {
+          // Everything on the card together, as the card itself has it.
+          SkinnedCardHistory(
+            details,
+            snapshot,
+            session::fetchHistory,
+            onEntity = null,
+            initialHistory = initialHistory,
+            nowMs = nowMs,
+          )
+        } else if (entityIds.isEmpty()) {
           Text(
             "This card isn't linked to a Home Assistant entity, so there's " +
               "no history to show.",
@@ -550,7 +562,7 @@ private fun OpenInHomeAssistant(session: HaSession, entityIds: List<String>) {
   if (isDemo || entityIds.isEmpty()) return
   OutlinedButton(
     onClick = {
-      val url = "${session.baseUrl.trimEnd('/')}/history?entity_id=${entityIds.first()}"
+      val url = "${session.baseUrl.trimEnd('/')}/history?entity_id=${entityIds.joinToString(",")}"
       runCatching {
         context.startActivity(
           Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

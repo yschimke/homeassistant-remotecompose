@@ -1,5 +1,6 @@
 package ee.schimke.terrazzo.shared
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,6 +15,7 @@ import ee.schimke.ha.design.cardFingerprint
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.MESSAGE_CARD_TYPE
 import ee.schimke.ha.model.remoteComposeActions
 import ee.schimke.ha.model.remoteComposeBindings
 import ee.schimke.ha.model.remoteComposeCardStyle
@@ -21,10 +23,13 @@ import ee.schimke.ha.model.remoteComposeDesignId
 import ee.schimke.ha.model.remoteComposeDeviceId
 import ee.schimke.ha.model.remoteComposeInnerCard
 import ee.schimke.ha.model.remoteComposeTemplateUrl
+import ee.schimke.ha.rc.CardDetails
 import ee.schimke.ha.rc.CardRegistry
 import ee.schimke.ha.rc.cardEntityIds
+import ee.schimke.ha.rc.components.HaAction
 import ee.schimke.ha.rc.liveCameraOf
 import ee.schimke.ha.rc.liveViewCameras
+import ee.schimke.terrazzo.dashboard.rememberCardTap
 import kotlinx.serialization.json.*
 
 @Composable
@@ -50,6 +55,11 @@ internal fun AuthenticatedCard(
   offerCustomCards: Boolean = false,
   /** The dashboard is being customized: an approved one offers the way back. */
   customizing: Boolean = false,
+  /**
+   * Opens the details of a card of several entities; null where a card is only shown, and then only
+   * what it draws to press hears a tap ([rememberCardTap]).
+   */
+  onDetails: ((CardDetails) -> Unit)? = null,
 ) {
   DashboardCardTheme(style, dark) {
     CardCluster(card, snapshot) { outer ->
@@ -88,7 +98,7 @@ internal fun AuthenticatedCard(
           }
         }
         val conversation = conversationEntity(leaf)
-        if (leaf.type == ee.schimke.ha.model.MESSAGE_CARD_TYPE) {
+        if (leaf.type == MESSAGE_CARD_TYPE) {
           drawnByApp()
           MessageComposeCard(leaf, leafSnapshot, editable = !readOnly, onAction = writes::action)
         } else if (conversation != null) {
@@ -223,9 +233,42 @@ internal fun AuthenticatedCard(
         }
       }
       // The style a Remote Compose card names applies however it is drawn, not only to its design.
-      if (leafStyle == style) drawLeaf() else DashboardCardTheme(leafStyle, dark) { drawLeaf() }
+      val draw: @Composable () -> Unit = {
+        // These two are whole screens of their own controls.
+        val hosted = leaf.type == MESSAGE_CARD_TYPE || conversationEntity(leaf) != null
+        val tap =
+          rememberCardTap(
+            outer,
+            snapshot,
+            onRun =
+              if (onDetails == null || hosted) null
+              else ({ action -> runCardTap(action, onMoreInfo, writes.takeUnless { readOnly }) }),
+            onShow =
+              if (onDetails == null || hosted) null
+              else
+                ({ details ->
+                  details.series.singleOrNull()?.let { onMoreInfo(it.entityId) }
+                    ?: onDetails(details)
+                }),
+          )
+        Box(tap.modifier) {
+          drawLeaf()
+          with(tap) { Ripple() }
+        }
+      }
+      if (leafStyle == style) draw() else DashboardCardTheme(leafStyle, dark) { draw() }
     }
   }
+}
+
+/** A card's `tap_action`: its details open anywhere, the rest only where the card [writes]. */
+private fun runCardTap(
+  action: HaAction,
+  onMoreInfo: (String) -> Unit,
+  writes: ConfirmedWrites?,
+) {
+  if (action is HaAction.MoreInfo) onMoreInfo(action.entityId)
+  else writes?.action(cardActionPayload(action))
 }
 
 /**
