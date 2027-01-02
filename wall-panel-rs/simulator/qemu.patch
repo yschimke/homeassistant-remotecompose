@@ -1908,7 +1908,7 @@ index 90a2149..258f8ad 100644
  system_ss.add(when: 'CONFIG_LASIPS2', if_true: files('lasips2.c'))
 +system_ss.add(when: 'CONFIG_XTENSA_ESP32S3', if_true: files('gt911.c'))
 diff --git a/hw/misc/esp32s3_cache.c b/hw/misc/esp32s3_cache.c
-index ef75966..289d346 100644
+index ef75966..e995dea 100644
 --- a/hw/misc/esp32s3_cache.c
 +++ b/hw/misc/esp32s3_cache.c
 @@ -16,6 +16,8 @@
@@ -1998,7 +1998,7 @@ index ef75966..289d346 100644
              r = check_and_reset_ena(&s->regs[index],
                                      R_EXTMEM_DCACHE_PRELOAD_CTRL_PRELOAD_ENA_MASK,
                                      R_EXTMEM_DCACHE_PRELOAD_CTRL_PRELOAD_DONE_MASK);
-@@ -221,16 +264,40 @@ static void esp32s3_cache_write(void *opaque, hwaddr addr, uint64_t value,
+@@ -221,16 +264,41 @@ static void esp32s3_cache_write(void *opaque, hwaddr addr, uint64_t value,
          switch (addr) {
              case A_EXTMEM_DCACHE_CTRL:
                  s->dcache_enable = value & 1;
@@ -2030,16 +2030,17 @@ index ef75966..289d346 100644
 +                break;
 +            }
 +            case A_EXTMEM_DCACHE_PRELOAD_CTRL:
-+                if (value & R_EXTMEM_DCACHE_PRELOAD_CTRL_PRELOAD_ENA_MASK) {
-+                    /* The size register counts lines, and has 16 bits. */
-+                    xt_cache_preload(s->regs[index + 1], s->regs[index + 2] & 0xffff);
-+                }
++                /* The size register counts lines, and has 16 bits. */
++                xt_cache_preload(s->regs[index + 1],
++                                 value & R_EXTMEM_DCACHE_PRELOAD_CTRL_PRELOAD_ENA_MASK ?
++                                     s->regs[index + 2] & 0xffff : 0,
++                                 value & R_EXTMEM_DCACHE_PRELOAD_CTRL_PRELOAD_ORDER_MASK);
 +                s->regs[index] = value;
 +                break;
              case A_EXTMEM_ICACHE_FREEZE:
                  if (value & R_EXTMEM_ICACHE_FREEZE_ICACHE_FREEZE_ENA_MASK) {
                      /* Enable freeze, set DONE bit */
-@@ -296,6 +363,16 @@ static void esp32s3_cache_realize(DeviceState *dev, Error **errp)
+@@ -296,6 +364,16 @@ static void esp32s3_cache_realize(DeviceState *dev, Error **errp)
      esp32s3_cache_reset_hold(OBJECT(dev), RESET_TYPE_COLD);
      ESP32S3CacheState *s = ESP32S3_CACHE(dev);
  
@@ -2953,10 +2954,10 @@ index dd9359f..fe7fc7c 100644
  #endif
 diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
 new file mode 100644
-index 0000000..8933e7c
+index 0000000..7c51189
 --- /dev/null
 +++ b/target/xtensa/timing.c
-@@ -0,0 +1,792 @@
+@@ -0,0 +1,799 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -3232,6 +3233,8 @@ index 0000000..8933e7c
 +static struct {
 +    uint32_t tag;
 +    uint32_t left;
++    /* 1, or -1 for a range that goes down. */
++    int step;
 +    /* When it wants the bus next, and when the line it has asked for last is there. */
 +    int64_t next;
 +    int64_t done;
@@ -3329,10 +3332,12 @@ index 0000000..8933e7c
 +    Cache *c = &caches[XT_DCACHE];
 +
 +    while (preload.left && preload.next <= now) {
-+        uint32_t tag = preload.tag++;
-+        uint32_t line;
++        uint32_t tag = preload.tag;
++        uint32_t line, bytes = 1u << c->line_bits;
++        bool is_psram = xt_is_psram && xt_is_psram(xt_is_psram_opaque, tag << c->line_bits);
 +        bool writes_back;
 +
++        preload.tag += preload.step;
 +        preload.left--;
 +        if (find(c, tag) != NO_TAG) {
 +            preload.next++;
@@ -3343,10 +3348,10 @@ index 0000000..8933e7c
 +        if (c->tag[line] == c->last_tag) {
 +            c->last_tag = NO_TAG;
 +        }
-+        preload.done = take_bus(preload.next, psram_time(1u << c->line_bits, false));
++        preload.done = take_bus(preload.next, is_psram ? psram_time(bytes, false) : flash_time(bytes));
 +        preload.next = preload.done + xt_timing.preload_rest;
 +        if (writes_back) {
-+            preload.next = take_bus(preload.done, psram_time(1u << c->line_bits, true)) +
++            preload.next = take_bus(preload.done, psram_time(bytes, true)) +
 +                           xt_timing.preload_rest;
 +            c->stats.write_backs++;
 +        }
@@ -3363,16 +3368,19 @@ index 0000000..8933e7c
 +    if (preload.left && current_cpu) {
 +        preload_until(icount_cpu_ticks(current_cpu));
 +    }
-+    return preload.left;
++    return preload.left || (current_cpu && preload.done > icount_cpu_ticks(current_cpu));
 +}
 +
-+void xt_cache_preload(uint32_t offset, uint32_t lines)
++void xt_cache_preload(uint32_t offset, uint32_t lines, bool goes_down)
 +{
 +    Cache *c = &caches[XT_DCACHE];
 +
-+    if (!c->sets || !current_cpu || !icount_cycles || !lines) {
++    if (!c->sets || !current_cpu || !icount_cycles) {
 +        return;
 +    }
++    /* What the last one has done by now. */
++    preload_until(icount_cpu_ticks(current_cpu));
++    preload.step = goes_down ? -1 : 1;
 +    offset &= WINDOW_MASK;
 +    preload.tag = offset >> c->line_bits;
 +    preload.left = lines;
@@ -3394,8 +3402,8 @@ index 0000000..8933e7c
 +        preload_until(icount_cpu_ticks(cs));
 +    }
 +    if (kind == XT_DCACHE && unlikely(tag == preload.loading)) {
++        /* Either core waits for it. */
 +        now = icount_cpu_ticks(cs);
-+        preload.loading = NO_TAG;
 +        if (preload.done > now) {
 +            c->stats.wait += preload.done - now;
 +            cpu_env(cs)->data_wait += preload.done - now;
@@ -3751,7 +3759,7 @@ index 0000000..8933e7c
 +}
 diff --git a/target/xtensa/timing.h b/target/xtensa/timing.h
 new file mode 100644
-index 0000000..01ea4b9
+index 0000000..9c997b6
 --- /dev/null
 +++ b/target/xtensa/timing.h
 @@ -0,0 +1,150 @@
@@ -3893,8 +3901,8 @@ index 0000000..01ea4b9
 +/* Whether the copy that is about to start is one that never ends. */
 +bool xt_dma_loses_copy(void);
 +
-+/* The data cache is to fetch this many of its lines ahead, and whether it is still at it. */
-+void xt_cache_preload(uint32_t offset, uint32_t lines);
++/* The data cache is to fetch this many of its lines ahead, none to stop, and whether it is still at it. */
++void xt_cache_preload(uint32_t offset, uint32_t lines, bool goes_down);
 +bool xt_cache_is_preloading(void);
 +XtCacheStats xt_cache_stats(XtCacheKind kind);
 +
