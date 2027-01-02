@@ -75,6 +75,9 @@ data class WallPanelNow(
   val dashboard: String? = null,
   /** Null for a panel that has no such setting. */
   val layout: String? = null,
+  /** Which of the [pages] of its view it shows, from 1. Null when that isn't known. */
+  val page: Int? = null,
+  val pages: Int? = null,
 )
 
 /** A dashboard's view, by its path or its index. */

@@ -1,4 +1,4 @@
-import { HaCardElement, serviceCallFor, hostValuesFromConfig, verifiedDesign, MESSAGE_CARD_TYPE, MESSAGE_SUBMIT, messageInputs, messageAction } from './ha-card.js?register=false';
+import { HaCardElement, cardEntityIds, parseLovelaceAction, serviceCallFor, hostValuesFromConfig, verifiedDesign, MESSAGE_CARD_TYPE, MESSAGE_SUBMIT, messageInputs, messageAction } from './ha-card.js?register=false';
 
 /** A published Wear OS watch face as a card (`face`, optional `server` and `size`). */
 export const WATCH_FACE_CARD_TYPE = 'watchface';
@@ -7,6 +7,13 @@ const WATCH_FACE_DEFAULT_SIZE = 450;
 export const DEFAULT_LIBRARY = 'https://ha.coo.ee/designs/v1/';
 const DOCUMENTATION_URL =
   'https://github.com/yschimke/homeassistant-remotecompose/blob/main/docs/HOME_ASSISTANT.md#add-a-remote-compose-lovelace-card';
+/** The entities a Markdown card's template reads: what is quoted in it and is in [states]. */
+const templateEntityIds = (content, states = {}) => [...new Set(
+  [...String(content ?? '').matchAll(/['"]([a-z0-9_]+\.[a-z0-9_]+)['"]|\bstates\.([a-z0-9_]+\.[a-z0-9_]+)/g)]
+    .map((match) => match[1] ?? match[2]).filter((id) => Object.hasOwn(states, id)))];
+/** Cards of several entities where each is pressed on its own: a press between them opens nothing. */
+const ROW_CARD_TYPES = ['entities', 'glance', 'picture-glance', 'picture-elements', 'entity-filter',
+  'grid', 'vertical-stack', 'horizontal-stack', 'map', 'calendar', 'todo-list'];
 /** The Home Assistant cards this card draws with live bindings, and the visual editor offers. */
 export const BOUND_CARD_TYPES = ['tile', 'button', 'entity', 'gauge'];
 /**
@@ -612,7 +619,27 @@ export class RemoteComposeCard extends HaCardElement {
     // Home Assistant's card asks for its own rows alone: a note below it needs the section to grow.
     return this.statusLine.textContent ? { ...own, rows: 'auto' } : own;
   }
+  /**
+   * A press where [card]'s drawing has nothing to press: the card's own `tap_action`, else what it
+   * shows. One entity opens Home Assistant's details; several open its history page with all of
+   * them on it, except from a card whose rows or cards each open their own.
+   */
+  tapMissed(card) {
+    const taps = this.taps;
+    // A slider hears the press as a touch, and says so right after.
+    setTimeout(() => {
+      if (taps !== this.taps || this.held || this.ownCard) return;
+      if ([WATCH_FACE_CARD_TYPE, MESSAGE_CARD_TYPE].includes(card.type)) return;
+      const entities = card.type === 'markdown' ? templateEntityIds(card.content, this._hass?.states) : cardEntityIds(card);
+      if (isPlainObject(card.tap_action)) return this.tap(parseLovelaceAction(card.tap_action, entities[0] ?? null));
+      if (entities.length === 1) return this.tap({ kind: 'MoreInfo', entityId: entities[0] });
+      if (entities.length > 1 && !ROW_CARD_TYPES.includes(card.type)) {
+        this.tap({ kind: 'Navigate', path: `/history?entity_id=${entities.join(',')}` });
+      }
+    });
+  }
   async tap(action) {
+    this.taps = (this.taps ?? 0) + 1;
     if (this.hasAttribute('read-only') || !this._hass || !action || action.kind === 'None') return;
     // The action's own question (a row's, a named action's), else the card's: a design's buttons ask
     // it too.
@@ -666,10 +693,12 @@ export class RemoteComposeCard extends HaCardElement {
       startX = event.clientX;
       startY = event.clientY;
       suppressNextClick = false;
+      this.held = false;
       cancel();
       timer = setTimeout(() => {
         timer = null;
         suppressNextClick = true;
+        this.held = true;
         this.dispatchEvent(new CustomEvent('hass-more-info', {
           detail: { entityId }, bubbles: true, composed: true,
         }));

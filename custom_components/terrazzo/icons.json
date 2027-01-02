@@ -8,22 +8,44 @@
     }
   },
   "entity": {
+    "camera": {
+      "screen": {
+        "default": "mdi:tablet-dashboard"
+      }
+    },
+    "number": {
+      "scale": {
+        "default": "mdi:magnify"
+      },
+      "font_scale": {
+        "default": "mdi:format-size"
+      }
+    },
     "select": {
       "dashboard": {
         "default": "mdi:view-dashboard"
       },
       "style": {
         "default": "mdi:palette"
+      },
+      "layout": {
+        "default": "mdi:view-grid"
       }
     },
     "sensor": {
       "view": {
         "default": "mdi:tablet-dashboard"
+      },
+      "page": {
+        "default": "mdi:book-open-page-variant"
       }
     },
     "switch": {
       "keeps_bar": {
         "default": "mdi:dock-bottom"
+      },
+      "dark": {
+        "default": "mdi:weather-night"
       }
     }
   }

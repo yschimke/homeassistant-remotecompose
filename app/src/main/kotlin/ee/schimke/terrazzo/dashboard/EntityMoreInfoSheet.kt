@@ -53,7 +53,6 @@ import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.model.attributeHistory
 import ee.schimke.ha.model.displayName
 import ee.schimke.ha.model.heldAverage
-import ee.schimke.ha.model.historyAttributesOf
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.temperatureUnitFor
 import ee.schimke.ha.rc.HaStateColor
@@ -164,7 +163,7 @@ fun EntityMoreInfo(
         return@produceState
       }
       value = null
-      value = runCatching { loadHistory(hours) }.getOrDefault(emptyList())
+      value = loadCatching { loadHistory(hours) }.getOrDefault(emptyList())
     }
   // The fetched history with each pushed state appended as it arrives, so every change while the
   // sheet is open stays on the chart, not only the latest. A new fetch starts it again.
@@ -389,7 +388,7 @@ private fun HistoryPanel(
     history.isEmpty() ->
       Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
         Text(
-          "No history in the last ${rangeLabel(hours)}",
+          "No history in the last ${historyRangeLabel(hours)}",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -554,81 +553,9 @@ private fun Attributes(state: EntityState?, attributes: Map<String, JsonElement>
   }
 }
 
-/**
- * [points] with [state] appended when it is newer than the last point, so the chart ends on the
- * value the sheet shows; applied to its own result on each pushed state, it keeps every change. An
- * empty history stays empty: the recorder kept nothing in the window (an excluded entity, a failed
- * fetch), and a snapshot last updated long before it would stretch the chart past the chosen range.
- */
-internal fun withLiveTail(points: List<HistoryPoint>, state: EntityState?): List<HistoryPoint> {
-  if (state == null || points.isEmpty()) return points
-  val at = state.lastUpdated ?: state.lastChanged ?: return points
-  val last = points.lastOrNull()
-  if (last != null && last.ts >= at) return points
-  return points +
-    HistoryPoint(
-      ts = at,
-      state = state.state,
-      attributes = historyAttributesOf(state.entityId, state.attributes),
-    )
-}
-
-/**
- * The numeric samples of [points], paired with their epoch-millisecond time. A value that never
- * changed is one sample, which is held to [endMs] so it still draws, as a level line.
- */
-internal fun numericSeries(points: List<HistoryPoint>, endMs: Long): List<Pair<Long, Float>> {
-  val samples = points.mapNotNull { p ->
-    p.state.toFloatOrNull()?.let { p.ts.toEpochMilliseconds() to it }
-  }
-  val only = samples.singleOrNull() ?: return samples
-  return if (points.size == 1 && only.first < endMs) samples + (endMs to only.second) else samples
-}
-
-/** A line chart reads [points] when at least two are numbers and most of them are. */
-internal fun isNumeric(points: List<HistoryPoint>, series: List<Pair<Long, Float>>): Boolean =
-  series.size >= 2 && series.size * 2 >= points.count { !it.state.isMissingState() }
-
-/** Milliseconds spent in each state over [points] up to [endMs], longest first. */
-internal fun timeInStates(points: List<HistoryPoint>, endMs: Long): List<Pair<String, Long>> {
-  val totals = linkedMapOf<String, Long>()
-  points.forEachIndexed { i, point ->
-    val start = point.ts.toEpochMilliseconds()
-    val end = points.getOrNull(i + 1)?.ts?.toEpochMilliseconds() ?: maxOf(endMs, start)
-    totals[point.state] = (totals[point.state] ?: 0L) + (end - start)
-  }
-  return totals.entries.map { it.key to it.value }.sortedByDescending { it.second }
-}
-
-/** How many times [points] change state (repeated samples of one state don't count). */
-internal fun changeCount(points: List<HistoryPoint>): Int =
-  points.zipWithNext().count { (a, b) -> a.state != b.state }
-
-/** `on` → `On`, `heat_cool` → `Heat cool`; numbers and mixed-case text stay as they are. */
-internal fun displayState(state: String): String =
-  if (state.any { it.isUpperCase() } || state.toFloatOrNull() != null) state
-  else state.replace('_', ' ').replaceFirstChar { it.uppercase() }
-
 /** `state_class` → `State class`. */
 private fun attributeLabel(key: String): String =
   key.replace('_', ' ').replaceFirstChar { it.uppercase() }
-
-internal fun formatValue(v: Float): String =
-  if (v == v.toLong().toFloat()) v.toLong().toString() else "%.1f".format(v)
-
-/** A span as its two largest units: `45 s`, `12 min`, `3 h 5 min`, `2 d 4 h`. */
-internal fun durationLabel(ms: Long): String {
-  val minutes = (ms / 60_000L).coerceAtLeast(0L)
-  return when {
-    ms < 60_000L -> "${(ms / 1000L).coerceAtLeast(0L)} s"
-    minutes < 60 -> "$minutes min"
-    minutes < 24 * 60 -> "${minutes / 60} h" + (minutes % 60).let { if (it > 0) " $it min" else "" }
-    else -> "${minutes / (24 * 60)} d" + ((minutes / 60) % 24).let { if (it > 0) " $it h" else "" }
-  }
-}
-
-private fun rangeLabel(hours: Int): String =
-  if (hours % 24 == 0 && hours > 24) "${hours / 24} days" else "$hours hours"
 
 private val CLOCK_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 private val DATE_TIME_FORMAT: DateTimeFormatter =

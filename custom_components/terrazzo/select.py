@@ -1,10 +1,10 @@
-"""Each wall panel's dashboard and card style, to see and to set (wall_panel_device.py)."""
+"""Each wall panel's dashboard, card style and card size, to see and to set (wall_panel_device.py)."""
 from homeassistant.components.select import SelectEntity
 from homeassistant.const import EVENT_PANELS_UPDATED, EntityCategory
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 
-from . import wall, wall_api, wall_pages
+from . import wall, wall_api, wall_pages, wall_panel_rules, wall_panel_settings
 from .wall_panel_device import WallPanelEntity, async_add_panels, async_show, async_user
 
 # What a panel's own dashboard is called, made of the views chosen for it in the app.
@@ -12,7 +12,7 @@ CHOSEN_VIEWS = "Chosen views"
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_panels(hass, entry, async_add_entities, PanelDashboard, PanelStyle)
+    async_add_panels(hass, entry, async_add_entities, PanelDashboard, PanelStyle, PanelLayout)
 
 
 class PanelDashboard(WallPanelEntity, SelectEntity):
@@ -44,6 +44,8 @@ class PanelDashboard(WallPanelEntity, SelectEntity):
             dashboards = []
         if self.panel.is_composed:
             dashboards = [{"title": CHOSEN_VIEWS, "url_path": wall_pages.panel_path(self.panel.id)}, *dashboards]
+        settings = {"title": wall_panel_settings.TITLE, "url_path": wall_panel_settings.path(self.panel.id)}
+        dashboards = [*dashboards, settings]
         titles = [dashboard["title"] for dashboard in dashboards]
         self._paths = {
             title if titles.count(title) == 1 else f"{title} ({dashboard['url_path']})": dashboard["url_path"]
@@ -78,8 +80,29 @@ class PanelStyle(WallPanelEntity, SelectEntity):
 
     @property
     def current_option(self):
-        shown = self.panel.place.get("style")
+        shown = self.in_use("style")
         return next((name for name, style in STYLES.items() if style == shown), None)
 
     async def async_select_option(self, option):
         self.set_up({"style": STYLES[option]})
+
+
+class PanelLayout(WallPanelEntity, SelectEntity):
+    """How the cards fill the screen. Only a panel that knows the setting says it."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_options = list(wall_panel_rules.LAYOUTS)
+
+    def __init__(self, hass, panel):
+        super().__init__(hass, panel, "layout")
+
+    @property
+    def available(self):
+        return super().available and "layout" in self.panel.place
+
+    @property
+    def current_option(self):
+        return self.in_use("layout")
+
+    async def async_select_option(self, option):
+        self.set_up({"layout": option})

@@ -3588,6 +3588,10 @@ class ValueStore:
         found = self.screens.get(view)
         return list(found[0]) if found is not None and found[1] > since else None
 
+    def is_hidden(self, cid):
+        """Whether [cid] was last found hidden."""
+        return bool(self.cards.get(cid, {}).get("hidden"))
+
     def hide(self, cid):
         """Record that [cid]'s `conditional` wrapper hides it now. True when that's news."""
         entry = self.cards.get(cid)

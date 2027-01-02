@@ -99,29 +99,6 @@ data class ScreenSkin(
   fun label(text: String): String = if (capsLabels) text.uppercase() else text
 }
 
-/**
- * How a history chart draws: a smooth or [stepped] trace, with or without an area [fill], a [glow]
- * under the line (Nixie's filament), a dot at the latest value, dashed gridlines; and a state
- * timeline as one bar or as lit [cells] (a segment LCD, an LED strip), with [segmentGap] between
- * runs and corners of [cornerFraction] of the bar height.
- */
-@Immutable
-data class HistoryChartStyle(
-  val stepped: Boolean = false,
-  val fill: Boolean = true,
-  val lineWidth: Dp = 2.dp,
-  val glow: Boolean = false,
-  val endDot: Boolean = true,
-  val dashedGrid: Boolean = false,
-  val cells: Boolean = false,
-  val segmentGap: Dp = 0.dp,
-  val cornerFraction: Float = 0.25f,
-) {
-  companion object {
-    val Default = HistoryChartStyle()
-  }
-}
-
 /** The active [ScreenSkin]; [ProvideScreenSkin] sets it. */
 val LocalScreenSkin = staticCompositionLocalOf<ScreenSkin?> { null }
 
@@ -148,7 +125,7 @@ fun ProvideScreenSkin(cardStyle: HaUberTheme? = null, content: @Composable () ->
   val theme = cardStyle ?: LocalCardStyle.current
   if (theme.id == HaUberTheme.Classic.id) {
     val skin = classicSkin()
-    CompositionLocalProvider(LocalScreenSkin provides skin, content = content)
+    ProvideSkin(skin, content)
     return
   }
   val style = LocalThemeStyle.current
@@ -162,7 +139,7 @@ fun ProvideScreenSkin(cardStyle: HaUberTheme? = null, content: @Composable () ->
     // a role the palette has no word for keeps the app's.
     val colors = palette.toColorScheme(active.ink, base = MaterialTheme.colorScheme)
     val typography = MaterialTheme.typography.inCardStyle(theme)
-    CompositionLocalProvider(LocalScreenSkin provides skin) {
+    ProvideSkin(skin) {
       MaterialTheme(
         colorScheme = colors,
         typography = typography,
@@ -171,6 +148,16 @@ fun ProvideScreenSkin(cardStyle: HaUberTheme? = null, content: @Composable () ->
       )
     }
   }
+}
+
+@Composable
+private fun ProvideSkin(skin: ScreenSkin, content: @Composable () -> Unit) {
+  val look = remember(skin) { HistoryChartLook(skin.chart, skin.panel, skin::label) }
+  CompositionLocalProvider(
+    LocalScreenSkin provides skin,
+    LocalHistoryChartLook provides look,
+    content = content,
+  )
 }
 
 /**

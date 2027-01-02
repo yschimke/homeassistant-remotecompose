@@ -278,11 +278,13 @@ private fun LivePicture(api: WallPanels, panel: WallPanel, modifier: Modifier) {
   val picture = glass.picture
   val width = picture?.width ?: panel.width.takeIf { it > 0 } ?: 800
   val height = picture?.height ?: panel.height.takeIf { it > 0 } ?: 480
+  val page = panel.now.page?.let { page -> panel.now.pages?.let { "page $page of $it" } }
   val note =
     when {
       !panel.online && picture != null -> "Off or out of reach. This was its last picture."
       !panel.online -> "Off or out of reach. Changes wait for it."
-      picture != null -> "Live"
+      picture != null -> listOfNotNull("Live", page).joinToString(", ")
+      isLate && page != null -> "On $page. No picture yet."
       isLate -> "No picture yet. This panel's software may be too old to send one."
       else -> "Waiting for its picture…"
     }

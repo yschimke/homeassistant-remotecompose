@@ -40,7 +40,9 @@ import ee.schimke.ha.client.WallPanels
 import ee.schimke.ha.client.WallView
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.EntityState
+import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.HistoryPoint
+import ee.schimke.ha.rc.cardDetails
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.components.ThemeStyle
 import ee.schimke.terrazzo.AssistantAccessSetting
@@ -69,6 +71,7 @@ import ee.schimke.terrazzo.core.session.DemoHaSession
 import ee.schimke.terrazzo.core.wearsync.NoOpWearSyncManager
 import ee.schimke.terrazzo.core.wearsync.WearSyncManager
 import ee.schimke.terrazzo.core.widget.WidgetStore
+import ee.schimke.terrazzo.dashboard.CardDetailsContent
 import ee.schimke.terrazzo.dashboard.CardHistoryScreen
 import ee.schimke.terrazzo.dashboard.DashboardListState
 import ee.schimke.terrazzo.dashboard.DashboardPickerScreen
@@ -92,13 +95,16 @@ import ee.schimke.terrazzo.widget.InstalledWidget
 import ee.schimke.terrazzo.widget.WidgetDesignNotice
 import ee.schimke.terrazzo.widget.WidgetsContent
 import ee.schimke.terrazzo.widget.cardTypeLabel
+import java.util.Locale
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
  * Phone-sized device previews, one per top-level screen, plus a set of Play-Store-targeted previews
@@ -616,6 +622,22 @@ fun Screen_DashboardView_SectionTabs() = PhoneHost {
   DashboardViewScreen(session = demoSession(), urlPath = "github", onCardLongPress = { _, _, _ -> })
 }
 
+/** The demo's climate board, whose charts hold no button of their own. */
+@Preview(
+  name = "dashboard view · climate",
+  showBackground = false,
+  widthDp = PHONE_WIDTH_DP,
+  heightDp = PHONE_HEIGHT_DP,
+)
+@Composable
+fun Screen_DashboardView_Climate() = PhoneHost {
+  DashboardViewScreen(
+    session = demoSession(),
+    urlPath = "climate",
+    onCardLongPress = { _, _, _ -> },
+  )
+}
+
 @Preview(
   name = "dashboard view · phone landscape medium",
   showBackground = false,
@@ -840,6 +862,134 @@ fun Screen_CardHistory_Thermostat() = PhoneHost {
   )
 }
 
+/** What a boiler was doing beside the temperatures it made, as one chart card has them. */
+private val SERIES_CARD =
+  CardConfig(
+    type = "history-graph",
+    raw =
+      buildJsonObject {
+        put("type", "history-graph")
+        put("title", "Heating")
+        put("hours_to_show", 48)
+        putJsonArray("entities") {
+          listOf(
+              "select.boiler" to "Boiler",
+              "sensor.flow" to "Flow",
+              "sensor.return" to "Return",
+              "sensor.hall_humidity" to "Hall humidity",
+            )
+            .forEach { (id, name) ->
+              addJsonObject {
+                put("entity", id)
+                put("name", name)
+              }
+            }
+        }
+      },
+  )
+
+private val SERIES_HISTORY: Map<String, List<HistoryPoint>> = run {
+  fun at(hoursAgo: Double) =
+    Instant.fromEpochMilliseconds(MORE_INFO_NOW_MS - (hoursAgo * 3_600_000).toLong())
+  val heating = listOf(45.0 to 42.5, 33.0 to 30.0, 21.0 to 18.0, 9.5 to 6.0, 2.0 to 0.0)
+  fun warmth(hoursAgo: Double): Double {
+    // Up within the hour it starts, and down over the three after it stops.
+    val on = heating.firstOrNull { (start, end) -> hoursAgo <= start && hoursAgo > end }
+    if (on != null) return minOf(1.0, (on.first - hoursAgo) / 0.8)
+    val since = heating.filter { it.second >= hoursAgo }.minOfOrNull { it.second - hoursAgo } ?: 9.0
+    return maxOf(0.0, 1 - since / 3)
+  }
+  fun line(value: (Double) -> Double) =
+    (192 downTo 0).map { HistoryPoint(at(it / 4.0), "%.1f".format(Locale.ROOT, value(it / 4.0))) }
+  mapOf(
+    "select.boiler" to
+      (listOf(HistoryPoint(at(48.0), "Idle")) +
+          heating.flatMap { (start, end) ->
+            listOf(HistoryPoint(at(start), "Heating"), HistoryPoint(at(end), "Idle"))
+          })
+        .filter { it.ts < at(0.0) },
+    "sensor.flow" to line { 24 + 34 * warmth(it) + kotlin.math.sin(it * 3) },
+    "sensor.return" to line { 23 + 22 * warmth(it) + kotlin.math.sin(it * 2) * 0.6 },
+    "sensor.hall_humidity" to line { 52 + 6 * kotlin.math.sin(it / 4) },
+  )
+}
+
+private val SERIES_SNAPSHOT =
+  HaSnapshot(
+    states =
+      SERIES_HISTORY.mapValues { (id, points) ->
+        EntityState(
+          id,
+          points.last().state,
+          buildJsonObject {
+            if (id == "select.boiler")
+              putJsonArray("options") {
+                add("Idle")
+                add("Heating")
+              }
+            else put("unit_of_measurement", if ("humidity" in id) "%" else "°C")
+          },
+          lastUpdated = points.last().ts,
+        )
+      },
+    history = SERIES_HISTORY,
+  )
+
+@Preview(
+  name = "card history · several series",
+  showBackground = false,
+  widthDp = PHONE_WIDTH_DP,
+  heightDp = 1100,
+)
+@Composable
+fun Screen_CardHistory_Series() = PhoneHost {
+  CardHistoryScreen(
+    session = demoSession(),
+    card = SERIES_CARD,
+    snapshot = SERIES_SNAPSHOT,
+    onBack = {},
+    onShowActions = {},
+    initialHistory = SERIES_HISTORY,
+    nowMs = { MORE_INFO_NOW_MS },
+  )
+}
+
+@Composable
+private fun CardDetailsFrame() {
+  val details = cardDetails(SERIES_CARD, SERIES_SNAPSHOT) ?: return
+  SheetFrame {
+    CardDetailsContent(
+      details,
+      SERIES_SNAPSHOT,
+      loadHistory = { _, _ -> SERIES_HISTORY },
+      onEntity = {},
+      onOpenHistory = {},
+      initialHistory = SERIES_HISTORY,
+      nowMs = { MORE_INFO_NOW_MS },
+    )
+  }
+}
+
+/** What a tap on a chart opens. */
+@Preview(
+  name = "card details · several series",
+  showBackground = false,
+  widthDp = PHONE_WIDTH_DP,
+  heightDp = PHONE_HEIGHT_DP,
+)
+@Composable
+fun Screen_CardDetails_Series() = PhoneHost { CardDetailsFrame() }
+
+@Preview(
+  name = "card details · several series · console",
+  showBackground = false,
+  widthDp = PHONE_WIDTH_DP,
+  heightDp = PHONE_HEIGHT_DP,
+)
+@Composable
+fun Screen_CardDetails_Series_Console() =
+  PhoneHost(cardStyle = HaUberTheme.Console, darkMode = DarkModePref.Dark) { CardDetailsFrame() }
+
 /** The frozen end of the more-info previews' history window: 2026-10-24 09:25 UTC. */
 private const val MORE_INFO_NOW_MS = 1_792_833_900_000L
 
@@ -902,13 +1052,28 @@ private val MORE_INFO_SWITCH_HISTORY: List<HistoryPoint> =
  * The more-info sheet as it sits over a dashboard: the lower part of the screen, rounded on top,
  * skinned in the host's card style.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MoreInfoSheetFrame(
   state: EntityState,
   history: List<HistoryPoint>,
   withControls: Boolean = false,
 ) {
+  SheetFrame {
+    EntityMoreInfo(
+      entityId = state.entityId,
+      state = state,
+      loadHistory = { history },
+      onOpenHistory = {},
+      initialHistory = history,
+      nowMs = { MORE_INFO_NOW_MS },
+      onAction = if (withControls) ({}) else null,
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SheetFrame(content: @Composable () -> Unit) {
   Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))) {
     ProvideScreenSkin {
       val skin = currentScreenSkin()
@@ -919,15 +1084,7 @@ private fun MoreInfoSheetFrame(
       ) {
         Column {
           BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
-          EntityMoreInfo(
-            entityId = state.entityId,
-            state = state,
-            loadHistory = { history },
-            onOpenHistory = {},
-            initialHistory = history,
-            nowMs = { MORE_INFO_NOW_MS },
-            onAction = if (withControls) ({}) else null,
-          )
+          content()
         }
       }
     }

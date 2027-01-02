@@ -48,6 +48,7 @@ import ee.schimke.ha.design.CardDesignScope
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
 import ee.schimke.ha.model.displayName
+import ee.schimke.ha.rc.cardDetails
 import ee.schimke.ha.rc.components.HaUberTheme
 import ee.schimke.ha.rc.formatState
 import ee.schimke.terrazzo.LocalTerrazzoGraph
@@ -108,7 +109,7 @@ fun CardActionsSheet(
   // Drop rows for widgets removed from the launcher before the count can disable "Add".
   LaunchedEffect(Unit) { WidgetSync.reconcile(context.applicationContext) }
   val overrides by graph.cardDesignOverrideStore.overrides.collectAsStateWithLifecycle()
-  val entityIds = remember(card) { card.chartedEntityIds() }
+  val details = remember(card, snapshot) { cardDetails(card, snapshot) }
   val cameras = remember(card) { cameraEntities(card) }
   val liveCameras by LiveCameras.live.collectAsStateWithLifecycle()
   val state =
@@ -120,12 +121,11 @@ fun CardActionsSheet(
       widgetsInUse = installed.pinned().size,
       onWatch = onWatch,
       style = cardStyleLabel(card, overrides, LocalCardStyle.current),
-      hasHistory = onShowHistory != null && entityIds.isNotEmpty(),
+      hasHistory = onShowHistory != null && details != null,
       homeAssistantUrl =
-        entityIds
-          .firstOrNull()
+        details
           ?.takeUnless { DemoData.isDemo(baseUrl) }
-          ?.let { "${baseUrl.trimEnd('/')}/history?entity_id=$it" },
+          ?.let { baseUrl.trimEnd('/') + it.historyPath },
       canMonitor = onMonitor != null,
       liveCamera = cameras.takeIf { it.isNotEmpty() }?.let { ids -> ids.any { it in liveCameras } },
     )
