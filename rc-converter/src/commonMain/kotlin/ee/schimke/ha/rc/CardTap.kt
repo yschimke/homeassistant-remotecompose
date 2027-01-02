@@ -3,6 +3,7 @@ package ee.schimke.ha.rc
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.model.cardVisible
 import ee.schimke.ha.model.displayName
 import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.rc.cards.bambuSeriesIds
@@ -104,11 +105,16 @@ private fun collectSeries(
   element: JsonElement,
   snapshot: HaSnapshot,
   into: MutableMap<String, String?>,
+  inside: Boolean = false,
 ) {
   when (element) {
     is JsonPrimitive -> element.contentOrNull?.let { into.addEntity(it, null) }
-    is JsonArray -> element.forEach { collectSeries(it, snapshot, into) }
+    is JsonArray -> element.forEach { collectSeries(it, snapshot, into, inside) }
     is JsonObject -> {
+      // The tapped card is on screen; one inside it may be hidden by its own `visibility`.
+      if (inside && !cardVisible(CardConfig(element.text("type").orEmpty(), element), snapshot)) {
+        return
+      }
       if (element.text("type") == CardTypes.CONDITIONAL) {
         // What it shows now: nothing while its conditions don't hold.
         shownCard(CardConfig(CardTypes.CONDITIONAL, element), snapshot)?.let {
@@ -130,7 +136,9 @@ private fun collectSeries(
             .forEach { into.addEntity(it, null) }
         }
       }
-      SERIES_KEYS.forEach { key -> element[key]?.let { collectSeries(it, snapshot, into) } }
+      SERIES_KEYS.forEach { key ->
+        element[key]?.let { collectSeries(it, snapshot, into, inside = true) }
+      }
     }
   }
 }

@@ -86,6 +86,17 @@ val CardTapTest by testSuite {
     assertEquals(listOf("sensor.boiler", "climate.hall"), details.entityIds)
   }
 
+  test("a card hidden in a stack isn't in its details") {
+    val details =
+      shown(
+        """{"type":"grid","cards":[
+          {"type":"tile","entity":"sensor.boiler"},
+          {"type":"tile","entity":"switch.pump",
+           "visibility":[{"condition":"state","entity":"switch.pump","state":"off"}]}]}""",
+      )
+    assertEquals(listOf("sensor.boiler"), details.entityIds)
+  }
+
   test("a Remote Compose card shows its inner card's") {
     val details =
       shown(
