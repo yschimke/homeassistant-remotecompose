@@ -19,8 +19,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -102,7 +104,10 @@ fun CardHistory(
         )
       }
     }
-    val history = loaded?.getOrNull()
+    // Each pushed state is kept as it arrives, so a change that has since been undone still shows.
+    val fetched = loaded?.getOrNull()
+    var history by remember(fetched) { mutableStateOf(fetched?.withLiveTails(snapshot)) }
+    LaunchedEffect(snapshot) { history = history?.withLiveTails(snapshot) }
     val combined =
       remember(details, snapshot, history) {
         history?.let { combineHistory(details.series, snapshot, it, hours, nowMs()) }
@@ -138,6 +143,11 @@ fun CardHistory(
     }
   }
 }
+
+private fun Map<String, List<HistoryPoint>>.withLiveTails(snapshot: HaSnapshot) =
+  mapValues { (id, points) ->
+    withLiveTail(points, snapshot.states[id])
+  }
 
 @Composable
 private fun ChartPanel(content: @Composable () -> Unit) {

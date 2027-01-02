@@ -8,6 +8,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -29,12 +32,14 @@ import ee.schimke.ha.model.HistoryPoint
 import ee.schimke.ha.rc.CardDetails
 import ee.schimke.ha.rc.CardSeries
 import ee.schimke.ha.rc.components.HaAction
+import ee.schimke.terrazzo.dashboard.CardHistory
 import ee.schimke.terrazzo.dashboard.CombinedHistory
 import ee.schimke.terrazzo.dashboard.SeriesKind
 import ee.schimke.terrazzo.dashboard.combineHistory
 import ee.schimke.terrazzo.dashboard.rememberCardTap
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -179,6 +184,36 @@ val CardTapsTest by testSuite {
       listOf(Triple("heating", hoursAgo(5), hoursAgo(2))),
       history.bars.single().runs.map { Triple(it.state, it.startMs, it.endMs) },
     )
+  }
+
+  test("a change made and undone while the history is open stays in it") {
+    runComposeUiTest {
+      val start = now()
+      fun boiler(state: String, seconds: Int) =
+        HaSnapshot(
+          mapOf(
+            "select.boiler" to
+              EntityState("select.boiler", state, lastUpdated = start + seconds.seconds),
+          ),
+        )
+      var live by mutableStateOf(boiler("Idle", -60))
+      setContent {
+        CardHistory(
+          CardDetails("Boiler", listOf(CardSeries("select.boiler", "Boiler")), 24),
+          live,
+          { ids, _ -> ids.associateWith { listOf(HistoryPoint(start - 1.hours, "Idle")) } },
+          onEntity = null,
+          nowMs = { (start + 1.hours).toEpochMilliseconds() },
+        )
+      }
+      waitForIdle()
+      onNodeWithContentDescription("States: Idle").assertExists()
+      for ((state, seconds) in listOf("Heating" to 10, "Idle" to 20)) {
+        live = boiler(state, seconds)
+        waitForIdle()
+      }
+      onNodeWithContentDescription("States: Idle, Heating").assertExists()
+    }
   }
 }
 
