@@ -268,10 +268,10 @@ fn change<C: PanelColor, D: ReadPixels<Color = C>, F: Fonts>(
         let old = painted.remove(nth);
         let above = painted.get_mut(nth..).unwrap_or_default();
         old.remove(&mut Below { frame, above })?;
-        // One that came and went before hid the same.
-        if let Some(gone) = &mut gone
-            && !gone.iter().any(|one| one.patch.area == old.patch.area)
-        {
+        // One that came and went before hid the same. The last one counts: what was on top of it, and went
+        // before it, may have hidden it.
+        if let Some(gone) = &mut gone {
+            gone.retain(|one| one.patch.area != old.patch.area);
             gone.push(old);
         }
     }

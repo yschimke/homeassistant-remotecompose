@@ -149,6 +149,41 @@ fn what_stays_is_not_painted_again() {
     }
 }
 
+/// The same outline goes twice, and the line that was on it in between. What the line hid was the
+/// outline, which must not come back.
+#[test]
+fn what_went_twice_stays_gone() {
+    let size = Size::new(400, 236);
+    let (mut panel, mut frames) = drawn(size, true);
+    let (mut one, mut single) = (two_cards(size, true), Screen::new(size.width, size.height));
+    for ms in 0..4 {
+        common::draw(&mut one, &mut single, ms);
+    }
+    type Do = fn(&mut WallPanel<Rgb565>);
+    let shows: Do = |panel| tap(panel, FREE[0], FREE[1]);
+    let steps: [(u64, Do); 9] = [
+        // For both frames to have it all.
+        (50, |panel| change(panel, r#"{"light.s0.name": "Den"}"#)),
+        (60, |panel| change(panel, r#"{"light.s0.name": "Attic"}"#)),
+        (100, shows),
+        (6000, |_| {}),
+        (6100, shows),
+        (6200, |panel| panel.say("no Wi-Fi")),
+        (6300, |panel| panel.say("")),
+        (12_000, |_| {}),
+        (12_100, |panel| {
+            change(panel, r#"{"light.s0.name": "Hall"}"#)
+        }),
+    ];
+    for (ms, step) in steps {
+        step(&mut panel);
+        step(&mut one);
+        frames.turn(&mut panel, ms);
+        common::draw(&mut one, &mut single, ms);
+        assert!(frames.shown.pixels == single.pixels, "{ms}");
+    }
+}
+
 /// As its pin goes in and out, no pixel of the bar is anything else meanwhile.
 #[test]
 fn a_bar_is_pinned_in_one_go() {

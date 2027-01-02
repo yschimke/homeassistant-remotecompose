@@ -106,6 +106,7 @@ impl Frames {
             && let Err(error) = board.flush()
         {
             log!("screen: {error}");
+            self.is_flushed = false;
         }
         for &mut pixel in board.shown().pixels() {
             self.sum = (self.sum ^ u32::from(pixel)).wrapping_mul(0x0100_0193);
