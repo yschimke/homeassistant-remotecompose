@@ -1833,6 +1833,8 @@ class RichTest(unittest.TestCase):
         # Buttons need less, and a picture stays as wide as a column of the grid.
         self.assertEqual(3, wall.cards_across({**grid, 'cards': [{'type': 'button'}] * 4}, 262))
         self.assertEqual(3, wall.cards_across({'type': 'grid', 'cards': [{'type': 'picture-entity'}]}, 533))
+        pair = {**grid, 'columns': 3, 'cards': [{'type': 'button', 'entity': f'light.{name}'} for name in 'ab']}
+        self.assertEqual(['light.a', 'light.b', None], [wall._entity_at(pair, x, 20, 533) for x in (100, 200, 400)])
         # A touch finds the card that is there, in a last row that is stretched too.
         three = {**grid, 'cards': grid['cards'][:3]}
         self.assertEqual(['light.a', 'light.b', 'light.c', 'light.c'],

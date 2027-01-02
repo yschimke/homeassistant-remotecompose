@@ -1295,8 +1295,8 @@ def cards_across(card, width=None):
     columns = max(1, _int(card.get("columns"), 3))
     if not width:
         return columns
-    # A picture, a square button and a design of one's own stay as wide as a column, however few they are.
-    if not any(_keeps_column(card, child) for child in children):
+    # A picture, a button and a design of one's own stay as wide as a column, however few they are.
+    if not any(_keeps_column(child) for child in children):
         columns = min(columns, len(children))
     least = max(1 if placed_design(child) else GRID_CELLS.get(_text(child.get("type")), GRID_CELL) for child in children)
     needed = columns * (least + ROW_GAP) - ROW_GAP
@@ -1305,10 +1305,10 @@ def cards_across(card, width=None):
     return max(1, min(columns - 1, (min(GRID_NARROW, needed - 1) + ROW_GAP) // (least + ROW_GAP)))
 
 
-def _keeps_column(grid, child):
-    """Whether [child] is as wide as a column of [grid] in a row with fewer cards too."""
+def _keeps_column(child):
+    """Whether [child] is as wide as a column of its grid in a row with fewer cards too (`gridKeepsColumnWidth`)."""
     kind = _text(child.get("type")) or ""
-    return bool(placed_design(child)) or kind.startswith("picture") or (kind == "button" and grid.get("square") is not False)
+    return bool(placed_design(child)) or kind == "button" or kind.startswith("picture")
 
 
 def drawn_height(card, width=None, font_scale=1):
@@ -3433,7 +3433,7 @@ def _entity_at(card, x, y, width, font_scale=1):
     children = [unwrap(c) for c in children if isinstance(c, dict)] if isinstance(children, list) else []
     if across := cards_across(card, width):
         share = (width - ROW_GAP * (across - 1)) / across
-        stretches = kind == "grid" and not any(_keeps_column(card, child) for child in children)
+        stretches = kind == "grid" and not any(_keeps_column(child) for child in children)
         top = title
         for first in range(0, len(children), across):
             row = children[first : first + across]
