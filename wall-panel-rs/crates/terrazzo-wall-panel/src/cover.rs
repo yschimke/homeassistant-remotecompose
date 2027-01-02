@@ -180,6 +180,11 @@ impl<C: PanelColor> Cover<C> {
         self.drawn.retain(|painted| !painted.is_apart);
     }
 
+    /// The frame to draw on is another one.
+    pub(crate) fn forget_drawn(&mut self) {
+        self.drawn.clear();
+    }
+
     /// Whether the glass has these.
     pub(crate) fn is_shown(&self, wanted: &[Patch]) -> bool {
         is_same(&self.shown, wanted)

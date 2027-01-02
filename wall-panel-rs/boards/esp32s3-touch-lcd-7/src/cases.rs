@@ -280,6 +280,7 @@ fn turns(
                 (true, turn(panel, board, fonts, spares))
             });
             frames.tell(panel, board);
+            spares.keep_gone(panel, board);
             if is_shown {
                 frames.print();
             }
