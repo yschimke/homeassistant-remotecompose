@@ -783,7 +783,7 @@ class Hub:
             return []
         gone = self.skip.keys() | self.hidden
         wall_api.screens(self.layout, player[3], self.apart, gone, player[2], self.config, player[1],
-                         {cid: card for cid, (card, _) in self.sized.items()}, self.rich, self.facts)
+                         {cid: card for cid, (card, _) in self.sized.items()}, self.rich, self.facts, self.look[0])
         for view in self.layout["views"]:
             self._set_screens(view["index"], [screen["id"] for screen in view["screens"]])
         return [sid for ids in self.screens.values() for sid in ids]

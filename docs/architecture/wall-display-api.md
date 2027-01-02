@@ -176,6 +176,9 @@ One endpoint does both the initial load and the updates, for many cards at once:
   dial. On a lower screen where the card is at least 340 dp wide, the design server is sent
   `controls: beside` with the card, and draws them beside the dial, which makes it about 230 dp
   tall. A panel drawn at twice the size, 400 × 240 dp on 800 × 480 pixels, needs that.
+- **Names.** Some card styles set a tile's state at the end of its row (Expressive, Braun). Where that leaves
+  too little room for a name, by its length, the design server is sent `state_position: below` with each
+  tile of the screen as narrow, and draws the state under the name, hardly taller (`readable_names`).
 - **Section columns.** A sections view on a screen wide enough stands its sections side by side,
   in as many columns as Home Assistant gives it: as many 320 dp columns (`SECTION_MIN_WIDTH`, with
   32 dp gaps) as fit the player's `width`, at most the view's `max_columns`. An 800 × 480 panel
@@ -191,7 +194,8 @@ One endpoint does both the initial load and the updates, for many cards at once:
   screen after those of its section, and the others keep their columns. Their ids end in
   `c<columns>`, then `b<index>k<column>` for each card from which on they are in another column, and
   `w<index>` where they go across: `v0.p0-8c2b0k0b5k1` has cards 0 to 4 on the left and 5 to 8 on
-  the right. Without a `width`, or with room for one column, sections stack as before.
+  the right. Without a `width`, or with room for one column, sections stack as before, but for
+  a screen with room for two cards side by side: see [which cards share a screen](#which-cards-share-a-screen).
   A section spanning k of those columns holds its full-width cards k to a row (headings still
   across, narrower cards as they are): a wide section's picture beside its tiles, rather than each
   across a screen that has fewer columns than the dashboard was made for.
@@ -594,16 +598,21 @@ section, view, dashboard, then the panel. The key never leaves Home Assistant.
 
 A view with any rich card is packed this way (`_rich_screens`):
 
-- Cards go in columns of at least 260 dp, in order, each in the emptiest column with room. What is left of
-  a column is shared out among its cards, so it is filled to the bottom. A column with nothing in it
-  leaves its width to the others. Headings aren't drawn: a card says its own name.
+- Cards go in columns of at least 260 dp, in the view's order. What is left of a column is shared out
+  among its cards, as evenly as it goes, so it is filled to the bottom and cards side by side are as high.
+- A heading stands above its cards: across the top where the screen has the cards of one heading, else in
+  their column. It is left out only where its cards leave no room for it.
+- A text that starts a screen may go across the top, above what it is about.
 - A tile of a `climate` or `humidifier` entity is drawn as its dial, a sensor in percent as a gauge, and
   a measured one (`state_class: measurement`) as its graph of the last day, unless it has a
   `state_content`. With no readings it stays a tile. A `thermostat`, `light`, `gauge`, `sensor`,
-  `weather-forecast`, `button` or other `tile` is drawn larger.
-- Every other card (`entities`, `glance`, `history-graph`, `markdown`, pictures, a `grid` or a stack with
-  what is in it), one shown on a condition, a card set to a design and one that is `compact` itself is as
-  tall as it comes.
+  `weather-forecast`, `button`, `history-graph`, `picture-entity` or other `tile` is drawn for its place:
+  a graph's lines grow with it, and a picture is cropped to it.
+- The cards of a plain `grid` or stack are packed like any others when each of them can fill a place.
+- An `entities` card too long for a column is cut into parts as long as each other, which share screens
+  with other cards.
+- Every other card (`entities`, `glance`, `markdown`, a stack with one of those in it), one shown on a
+  condition, a card set to a design and one that is `compact` itself is as tall as it comes.
 - Text is at most 1.15 times its size (`RICH_FONT_SCALE`), whatever `font_scale` says: any larger and a
   dial has no room beside it.
 
@@ -611,9 +620,26 @@ A card with a size is sent as `{"type": "custom:terrazzo-sized-card", "width": 2
 "cards": [card]}`, the design server's own type (`SizedCardConverter`): its card picks its layout for that
 size, as in a launcher cell. A server from before it answers 404, and gets the cards as they come.
 
+### Which cards share a screen
+
+There are many ways to cut a view into screens, and the best one is taken, for the view as a whole. A screen
+costs 1, and what makes one worse adds to it (the `_COST_…` numbers in `wall_api.py`, which are all there is
+to tune): the share of it that is empty, cards without their heading, a heading's cards cut over two screens
+or wrapped into another heading's column, columns of uneven height, rows that don't line up, and a small card
+stretched across the screen. So a small card joins another screen where there is one with room, and the
+space beside a narrow one is used.
+
+The same goes for a sections view that isn't rich, on a screen with room for one section but for two cards
+side by side (528 to 671 dp): each of its cards is then as tall as it comes, with text as large as the panel
+asks. On other screens the packing above stands.
+
+### Ids
+
 A screen's id holds all it is made from, so that a tap finds the same screen:
-`v0.f533c2-i1k0t156i2k1c156` is view 0 on 533 dp in 2 columns, with card 1 in column 0 drawn as a
-thermostat (`t`; `u` humidifier, `g` gauge, `s` sensor, `c` as it is, `n` as tall as it comes) 156 dp high.
+`v0.f533c2-w0i1k0t156i2k1c156` is view 0 on 533 dp in 2 columns, with card 0 across the top, then card 1 in
+column 0 drawn as a thermostat (`t`; `u` humidifier, `g` gauge, `s` sensor, `c` as it is, `n` as tall as it
+comes, `h` a heading) 156 dp high. `i3j1` is card 1 of the grid or stack that is card 3, and `l504` is 4 rows
+of a list from its row 5 on. With `g` for the `f` the screen isn't rich, and its text has its full size.
 
 A dial's − and + act at one touch, as on a dashboard.
 

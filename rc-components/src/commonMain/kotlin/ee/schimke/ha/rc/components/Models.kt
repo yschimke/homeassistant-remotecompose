@@ -95,6 +95,11 @@ data class HaTileData(
    * tile one target. Only the full [RemoteHaTile] has a target of its own for the icon.
    */
   val iconTapAction: HaAction = HaAction.None,
+  /**
+   * Puts the state under the name in a family that sets it at the end of the row (Expressive,
+   * Braun), for a tile too narrow for both beside each other. The others have it there anyway.
+   */
+  val stateBelow: Boolean = false,
 )
 
 /**

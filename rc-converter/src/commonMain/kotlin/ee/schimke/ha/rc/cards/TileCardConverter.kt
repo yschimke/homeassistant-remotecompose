@@ -108,12 +108,20 @@ class TileCardConverter : DesignedCardConverter() {
     val TEMPLATE_DOMAINS: List<String> = EntityDesign.DOMAINS
 
     /** Config keys a templated tile may carry; anything else renders through the converter. */
-    private val TEMPLATE_CONFIG_KEYS = setOf("type", "entity", "name", "icon", "color")
+    private val TEMPLATE_CONFIG_KEYS =
+      setOf("type", "entity", "name", "icon", "color", STATE_POSITION)
     private val PLAIN_CONFIG_KEYS = TEMPLATE_CONFIG_KEYS + TileContent.CONTENT
 
     /** Set for a plain tile whose secondary line is the `<id>.state_label` its host pushes. */
     private const val LABELLED = "labelled"
     private const val STATE_LABEL = "state_label"
+
+    /**
+     * `state_position: below`, a wall panel's own key (`wall_api.py`), not Home Assistant's: the
+     * state goes under the name, where the two don't fit beside each other.
+     */
+    const val STATE_POSITION = "state_position"
+    private const val BELOW = "below"
 
     const val DOMAIN = EntityDesign.DOMAIN
 
@@ -195,6 +203,7 @@ class TileCardConverter : DesignedCardConverter() {
         string(EntityDesign.UNIT, entity.unit())
       }
       if (label(card, snapshot) != null) enum(LABELLED, 1)
+      if (isStateBelow(card)) string(STATE_POSITION, BELOW)
       if (PlainCards.isPlain(card) && TileContent.badge(entity) != null) {
         string(
           EntityDesign.HVAC_ACTION,
@@ -202,6 +211,9 @@ class TileCardConverter : DesignedCardConverter() {
         )
       }
     }
+
+  private fun isStateBelow(card: CardConfig): Boolean =
+    card.raw[STATE_POSITION]?.primitiveOrNull?.contentOrNull == BELOW
 
   private fun configKeys(card: CardConfig): Set<String> =
     if (PlainCards.isPlain(card)) PLAIN_CONFIG_KEYS else TEMPLATE_CONFIG_KEYS
@@ -246,6 +258,7 @@ class TileCardConverter : DesignedCardConverter() {
   override fun designTemplate(properties: DesignProperties): DesignTemplateInput? =
     EntityDesign.singleTemplate(cardType, properties) {
       properties[COLOR]?.let { put("color", it) }
+      properties[STATE_POSITION]?.let { put(STATE_POSITION, it) }
       // Any content that isn't the plain state: the line itself is pushed.
       if (properties[LABELLED] == "1") put(TileContent.CONTENT, "last_changed")
     }
@@ -408,6 +421,7 @@ class TileCardConverter : DesignedCardConverter() {
       features = TileContent.features(card, entity, snapshot.temperatureUnit),
       featuresPosition = TileContent.featuresPosition(card),
       reading = reading,
+      stateBelow = isStateBelow(card),
     )
   }
 

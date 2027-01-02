@@ -54,6 +54,21 @@ val TileDesignPropertiesTest by testSuite {
     assertNull(tile.designProperties(card("light.unknown"), snapshot))
   }
 
+  test("a state under the name is a property and its template has it") {
+    val snapshot = snapshotOf(state("light.kitchen"))
+    val properties =
+      tile.designProperties(card("light.kitchen", "state_position" to "below"), snapshot)
+    assertEquals("domain=light;state_position=below", properties?.shape)
+    assertEquals(
+      "below",
+      tile.designTemplate(properties!!)?.card?.raw?.get("state_position")?.jsonPrimitive?.content,
+    )
+    assertEquals(
+      "domain=light",
+      tile.designProperties(card("light.kitchen", "state_position" to "end"), snapshot)?.shape,
+    )
+  }
+
   test("config icon is a property") {
     val snapshot = snapshotOf(state("light.kitchen"))
     assertEquals(
