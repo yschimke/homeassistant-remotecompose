@@ -149,6 +149,11 @@ class _Poll:
         if self.panel is not None:
             self.panels._wakes[self.panel.id] = wake
 
+    def packed(self):
+        """Its view has other screens now: the page it is on may have another number."""
+        if self.panel is not None:
+            async_dispatcher_send(self.panels.hass, SIGNAL_PANEL, self.panel.id)
+
     def has_news(self):
         if self.panel is None:
             return False

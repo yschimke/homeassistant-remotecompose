@@ -68,6 +68,14 @@ class GlassTest(unittest.TestCase):
         self.glass.take(frame(3, 2, [(1, 2)], run(3, WIDTH * 2)))
         self.assertEqual([1] * 4 + [3] * 8, pixels(self.glass))
 
+    def test_it_is_whole_once_every_row_came(self):
+        glass = frames.Glass()
+        self.assertFalse(glass.is_whole)
+        glass.take(frame(1, 0, [(0, 2)], run(1, WIDTH * 2)))
+        self.assertFalse(glass.is_whole)
+        glass.take(frame(2, 1, [(1, 2)], run(1, WIDTH * 2)))
+        self.assertTrue(glass.is_whole)
+
     def test_damaged_frames_are_refused_and_change_nothing(self):
         good = frame(2, 1, [(0, 1)], run(1, WIDTH))
         bad = {

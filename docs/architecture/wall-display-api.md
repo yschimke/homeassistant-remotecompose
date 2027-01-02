@@ -394,6 +394,17 @@ doesn't have: send the whole screen again.
 
 The last screen is in memory while someone watches, and then gone.
 
+### Its device in Home Assistant
+
+A panel is a device there, with entities for what it shows and is set to: its dashboard, view and page,
+card style, dark mode, sizes, compact or rich cards, and the navigation bar. `sensor.…_page` says `1 of 5`,
+the pages being those the panel turns through. The app says the same beside the picture (`page` and `pages` in `now`).
+
+`camera.…_screen` is the panel's screen ([`camera.py`](../../custom_components/terrazzo/camera.py)). Home
+Assistant asks for its picture when somebody opens it, and only then does the panel send its screen, until 15 seconds
+after the last request. A panel that doesn't send within 8 seconds has no picture. Anyone who may read the
+camera sees what hangs on the wall, unlike in the app, where that takes an administrator.
+
 ### A panel's own dashboard
 
 An administrator manages panels in the Terrazzo app, over Home Assistant's websocket
@@ -413,6 +424,18 @@ other. The saved dashboards don't change. `GET /dashboards?panel=<id>` lists it 
 another view goes to the panel's own copy of it, if it has one. A card stays hidden while it is moved, and
 after an edit as long as its type and entities are those of one card only. It is hidden on that view only:
 the same view opened as the plain dashboard, such as by an automation, has it.
+
+### A panel's settings on its own screen
+
+`terrazzo-panel-settings.<id>` is a dashboard of ordinary cards for the entities above
+([`wall_panel_settings.py`](../../custom_components/terrazzo/wall_panel_settings.py)): the sizes with a button each
+way, compact or rich cards, dark mode and the bar, and a second view with every card style. So a panel plays it like any
+other, and a tap runs the entity's own action. `GET /dashboards?panel=<id>` lists it last, and the device's
+Dashboard entity offers it. A panel reads that list as it starts, so one that was on before an update offers it
+after its next start. An entity disabled in Home Assistant has no card, and the sizes stop at 80 and 250 %, where the buttons
+can still be hit.
+
+It isn't [`terrazzo-settings`](#the-settings-dashboard), whose choices a device keeps itself.
 
 ## The details dashboards
 

@@ -142,20 +142,21 @@ val WallPanelsScreenTest by testSuite {
   }
 
   for ((name, width, height) in listOf(Triple("phone", 412, 915), Triple("desktop", 1280, 800))) {
-    test("the picture stays in sight beside what changes it, $name") {
+    test("the picture and its page stay in sight beside what changes them, $name") {
       runDesktopComposeUiTest(width, height) {
-        val home = Home(KITCHEN.copy(now = KITCHEN.now.copy(layout = WallLayout.COMPACT)))
+        val now = KITCHEN.now.copy(layout = WallLayout.COMPACT, page = 1, pages = 5)
+        val home = Home(KITCHEN.copy(now = now))
         home.frames.tryEmit(sample())
         setContent { MaterialTheme { WallPanelsScreen(home, onBack = {}) } }
         waitForIdle()
-        onNodeWithText("Live").assertIsDisplayed()
+        onNodeWithText("Live, page 1 of 5").assertIsDisplayed()
         capture("$name-sizes")
         onNodeWithContentDescription("Choose the cards of Rooms").performScrollTo().performClick()
         waitForIdle()
         onNode(hasText("Oven") and isToggleable()).performScrollTo().performClick()
         onNode(hasText("Weather forecast") and isToggleable()).performScrollTo()
         waitForIdle()
-        onNodeWithText("Live").assertIsDisplayed()
+        onNodeWithText("Live, page 1 of 5").assertIsDisplayed()
         capture("$name-cards")
       }
     }

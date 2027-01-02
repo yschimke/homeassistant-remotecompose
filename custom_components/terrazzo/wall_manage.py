@@ -1,5 +1,5 @@
 """Wall panels in the app: an administrator sees each one, chooses what it shows and how large, and
-watches its screen. The records are in `wall_panels.py`, what a panel shows is in `wall_pages.py`.
+watches its screen, which the panel's camera in Home Assistant shows too (`camera.py`). The records are in `wall_panels.py`, what a panel shows is in `wall_pages.py`.
 
 The picture is the panel's own: while somebody watches, it posts what is on its glass
 (`wall_frames.py`), so the app shows exactly what hangs on the wall, whoever touches it there.
@@ -24,6 +24,11 @@ from .wall_panels import SIGNAL_NEW_PANEL, SIGNAL_PANEL, panels_of
 # that Home Assistant can't tell to stop stops by itself.
 WATCH_FOR = 60
 WATCH_AGAIN = 40
+# The camera is asked for one picture at a time: somebody looks until it wasn't for this long (s).
+LOOKED_FOR = 15
+# How long (s) a camera's picture waits for a panel that only now begins to send its screen.
+FIRST_PICTURE = 8
+CAMERA = "camera"
 
 
 class Watched:
@@ -39,6 +44,11 @@ class Watched:
         # Every open subscription, also one still waiting for its first picture.
         self.open = set()
         self.cancel = None
+        # Set with each frame that arrives.
+        self.arrived = asyncio.Event()
+        # The whole screen as a PNG, and the number of the frame it is from.
+        self.png = (0, None)
+        self.cancel_look = None
 
     @callback
     def keep_on(self, _now=None):
@@ -72,6 +82,7 @@ class Watched:
             picture = await self.picture(wall_frames.span_of(spans))
             for send in list(self.watchers):
                 send(picture)
+        self.arrived.set()
 
     async def join(self, send):
         """Adds a watcher, who gets the whole screen first if it is known."""
@@ -79,6 +90,76 @@ class Watched:
             if self.glass.number:
                 send(await self.picture((0, self.glass.height)))
             self.watchers.append(send)
+
+    async def whole(self):
+        """The whole screen as a PNG, once it is here. None when it doesn't come."""
+        try:
+            async with asyncio.timeout(FIRST_PICTURE):
+                while True:
+                    async with self.lock:
+                        # A panel that starts over clears the screen, so it is asked under the lock.
+                        if self.glass.is_whole:
+                            return await self._png()
+                        self.arrived.clear()
+                    await self.arrived.wait()
+        except TimeoutError:
+            return None
+
+    async def _png(self):
+        glass = self.glass
+        if self.png[0] != glass.number:
+            png = await self.hass.async_add_executor_job(
+                wall_frames.png, glass.rows(0, glass.height), glass.width, glass.height
+            )
+            self.png = (glass.number, png)
+        return self.png[1]
+
+    @callback
+    def looked(self):
+        """The camera's picture was asked for: the panel sends its screen for a while."""
+        if self.cancel_look is not None:
+            self.cancel_look()
+
+        @callback
+        def over(_now):
+            self.cancel_look = None
+            _leave(self.hass, self, CAMERA)
+
+        self.cancel_look = async_call_later(self.hass, LOOKED_FOR, over)
+
+
+def _join(hass, panel, key):
+    """Has [panel] send its screen for [key], who watches it until [_leave]."""
+    all_watched = _watched(hass)
+    watched = all_watched.get(panel.id)
+    # Deleted and registered again: another record.
+    if watched is None or watched.panel is not panel:
+        if watched is not None:
+            watched.end()
+        watched = all_watched[panel.id] = Watched(hass, panel)
+    watched.open.add(key)
+    if watched.cancel is None:
+        watched.keep_on()
+    return watched
+
+
+@callback
+def _leave(hass, watched, key):
+    """[key] watches no more. Nobody does: the panel stops."""
+    watched.open.discard(key)
+    all_watched = _watched(hass)
+    if not watched.open and all_watched.get(watched.panel.id) is watched:
+        del all_watched[watched.panel.id]
+        watched.end()
+
+
+async def async_screen(hass, panel):
+    """What is on [panel]'s glass now, as a PNG, or None when it doesn't say."""
+    if not panels_of(hass).is_connected(panel):
+        return None
+    watched = _join(hass, panel, CAMERA)
+    watched.looked()
+    return await watched.whole()
 
 
 def _watched(hass):
@@ -101,7 +182,7 @@ def _described(hass, panel):
         "online": panels_of(hass).is_connected(panel),
         **{key: panel.about.get(key) for key in ("model", "version", "width", "height")},
         "settings": panel.settings,
-        "now": panel.place,
+        "now": {**panel.place, **wall.page_of(hass, panel)},
     }
 
 
@@ -194,13 +275,8 @@ async def ws_watch(hass, connection, msg):
     """What is on a panel's screen: all of it, then the rows that changed, each time they do."""
     if (panel := _panel(hass, connection, msg)) is None:
         return
-    all_watched = _watched(hass)
-    watched = all_watched.get(panel.id)
-    # Deleted and registered again: another record.
-    if watched is None or watched.panel is not panel:
-        if watched is not None:
-            watched.end()
-        watched = all_watched[panel.id] = Watched(hass, panel)
+    key = (id(connection), msg["id"])
+    watched = _join(hass, panel, key)
     is_over = False
 
     @callback
@@ -214,17 +290,10 @@ async def ws_watch(hass, connection, msg):
         is_over = True
         if send in watched.watchers:
             watched.watchers.remove(send)
-        watched.open.discard(key)
-        if not watched.open and all_watched.get(panel.id) is watched:
-            del all_watched[panel.id]
-            watched.end()
+        _leave(hass, watched, key)
 
-    key = (id(connection), msg["id"])
-    watched.open.add(key)
     connection.subscriptions[msg["id"]] = stop
     connection.send_result(msg["id"])
-    if watched.cancel is None:
-        watched.keep_on()
     await watched.join(send)
     if is_over:
         stop()

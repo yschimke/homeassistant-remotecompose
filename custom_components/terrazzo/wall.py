@@ -33,11 +33,12 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Context, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound, TemplateError, Unauthorized
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.template import Template
 from homeassistant.util import dt as dt_util
 
-from . import design_server, edits, wall_api, wall_pages, wall_panels, wall_pending
+from . import design_server, edits, wall_api, wall_pages, wall_panel_settings, wall_panels, wall_pending
 from .const import CONF_DASHBOARD, CONF_HOSTED_DESIGNS, DOMAIN
 from .design_account_route import Rejected, Unreachable
 from .design_route import ADDON_PORT
@@ -209,6 +210,22 @@ async def _composed(hass, user, panel_id):
     return wall_api.titled_sections(config)
 
 
+def _panel_settings(hass, user, panel_id):
+    """The dashboard of a panel's own settings: cards of its device's entities. Raises WallError(404)
+    for another user's panel."""
+    panel = wall_panels.panels_of(hass).panels.of(panel_id, user.id)
+    if panel is None:
+        raise wall_api.WallError(404, f"No panel {panel_id}")
+    registry = er.async_get(hass)
+    entities = {}
+    for key, domain in wall_panel_settings.ENTITIES.items():
+        entity = registry.async_get_entity_id(domain, DOMAIN, wall_panel_settings.unique_id(panel_id, key))
+        # One that somebody disabled has no state.
+        if entity is not None and hass.states.get(entity) is not None:
+            entities[key] = entity
+    return wall_api.titled_sections(wall_panel_settings.config(panel, entities))
+
+
 async def _dashboard(hass, user, url_path, query=None):
     """(url_path or None, the dashboard's config). [query] is the request's, which the settings
     dashboard is made from. Raises WallError."""
@@ -218,6 +235,8 @@ async def _dashboard(hass, user, url_path, query=None):
         return url_path, _details(hass, user, entity)
     if (panel_id := wall_pages.panel_of(url_path)) is not None:
         return url_path, await _composed(hass, user, panel_id)
+    if (panel_id := wall_panel_settings.panel_of(url_path)) is not None:
+        return url_path, _panel_settings(hass, user, panel_id)
     key = None if url_path in (None, "", wall_api.DEFAULT_DASHBOARD) else url_path
     found = edits.visible_dashboards(hass, user).get(key)
     if found is None:
@@ -1157,6 +1176,25 @@ def _wall(hass):
     return state["wall"]
 
 
+def page_of(hass, panel):
+    """Which page of its view [panel] has on its screen, as `{"page": 1, "pages": 5}`: those it turns
+    through. Empty when that isn't known, as before it has asked for them."""
+    place = panel.place
+    dashboard, view, screen = (place.get(key) for key in ("dashboard", "view", "screen"))
+    hubs = [
+        hub
+        for hub in _wall(hass).hubs.values()
+        if (hub.url_path or wall_api.DEFAULT_DASHBOARD) == dashboard
+        and hub.user.id == panel.user_id
+        and screen in hub.screens.get(view, ())
+    ]
+    if not hubs:
+        return {}
+    hub = max(hubs, key=lambda hub: hub.used)
+    pages = [sid for sid in hub.screens[view] if sid == screen or not hub.store.is_hidden(sid)]
+    return {"page": pages.index(screen) + 1, "pages": len(pages)}
+
+
 def _chosen_dashboard(hass):
     entries = hass.config_entries.async_entries(DOMAIN)
     return entries[0].options.get(CONF_DASHBOARD, "") if entries else ""
@@ -1188,6 +1226,17 @@ class WallDashboardsView(HomeAssistantView):
                 "layout": f"{wall_api.API}/dashboards/{path}",
             }
             dashboards = [own, *({**dashboard, "default": False} for dashboard in dashboards)]
+        if panel is not None:
+            path = wall_panel_settings.path(panel.id)
+            settings = {
+                "url_path": path,
+                "title": wall_panel_settings.TITLE,
+                "icon": wall_panel_settings.ICON,
+                "mode": "storage",
+                "default": False,
+                "layout": f"{wall_api.API}/dashboards/{path}",
+            }
+            dashboards = [*dashboards, settings]
         return _json({"dashboards": dashboards})
 
 
@@ -1364,6 +1413,7 @@ class WallValuesView(HomeAssistantView):
             if screens is not None:
                 answer["screens"] = screens
                 answer["left_out"] = wall_api.left_out(hub.layout, view, hub.skip)
+                panel.packed()
         return _json(answer)
 
 

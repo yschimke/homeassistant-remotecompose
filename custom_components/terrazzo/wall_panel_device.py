@@ -1,5 +1,5 @@
-"""Each wall panel as a device of Home Assistant: its entities' common part (`select.py`, `switch.py`,
-`sensor.py` and `binary_sensor.py` have them), and the action that shows something on it.
+"""Each wall panel as a device of Home Assistant: its entities' common part (`select.py`, `number.py`,
+`switch.py`, `sensor.py`, `binary_sensor.py` and `camera.py` have them), and the action that shows something on it.
 
 The records, and how a panel hears of anything, are in `wall_panels.py`.
 """
@@ -13,11 +13,18 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 
-from . import wall, wall_api, wall_panel_rules
+from . import wall, wall_api, wall_panel_rules, wall_panel_settings
 from .const import DOMAIN
 from .wall_panels import SIGNAL_NEW_PANEL, SIGNAL_PANEL, panels_of
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.CAMERA,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 
 SERVICE_SHOW = "show_on_wall_panel"
 CONF_DASHBOARD = "dashboard"
@@ -48,7 +55,7 @@ class WallPanelEntity(Entity):
         self.panels = panels_of(hass)
         self.panel = panel
         self._attr_translation_key = key
-        self._attr_unique_id = f"wall_panel_{panel.id}_{key}"
+        self._attr_unique_id = wall_panel_settings.unique_id(panel.id, key)
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, panel.id)},
             name=panel.name,
@@ -72,6 +79,12 @@ class WallPanelEntity(Entity):
     @callback
     def panel_changed(self):
         self.async_write_ha_state()
+
+    def in_use(self, key):
+        """The setting [key] as it was chosen, which its panel may be about to take up, or else as the
+        panel has it."""
+        chosen = self.panel.settings.get(key)
+        return self.panel.place.get(key) if chosen is None else chosen
 
     @callback
     def set_up(self, changes):

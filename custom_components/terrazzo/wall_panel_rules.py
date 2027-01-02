@@ -87,6 +87,9 @@ def _layout(value):
     return value
 
 
+# The least and the most of each factor.
+FACTORS = {"scale": (0.75, 4), "font_scale": (0.75, 3)}
+
 # What can be set for each panel, with what checks a value and gives the one to keep. One that isn't
 # set, or is set to None, is as the panel has it. Another module may add its own.
 SETTINGS = {
@@ -97,8 +100,8 @@ SETTINGS = {
     # The `url_path` of the dashboard it starts on.
     "start": _short_text,
     # How many pixels a dp is, and how much larger text is on top of that.
-    "scale": _factor(0.75, 4),
-    "font_scale": _factor(0.75, 3),
+    "scale": _factor(*FACTORS["scale"]),
+    "font_scale": _factor(*FACTORS["font_scale"]),
     "layout": _layout,
     # The views it shows, and the cards it leaves out (wall_pages.py).
     "pages": wall_pages.clean_pages,

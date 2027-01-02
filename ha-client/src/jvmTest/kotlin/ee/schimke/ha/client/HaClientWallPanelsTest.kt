@@ -27,6 +27,7 @@ val HaClientWallPanelsTest by testSuite {
       assertEquals("Kitchen", panel.name)
       assertTrue(panel.online)
       assertEquals(1.5f, panel.now.scale)
+      assertEquals(2 to 5, panel.now.page to panel.now.pages)
       assertEquals(null, panel.settings.scale)
       assertEquals(listOf(WallPage("lovelace", "rooms")), panel.settings.pages)
     }
@@ -114,7 +115,7 @@ private fun home(block: suspend (HaClient, List<JsonObject>) -> Unit) = testAppl
 private const val PANELS =
   """{"panels":[{"id":"a1","name":"Kitchen","online":true,"width":800,"height":480,"new":1,
 "settings":{"scale":null,"pages":[{"dashboard":"lovelace","view":"rooms"}],"style":"classic"},
-"now":{"scale":1.5,"font_scale":1.33333,"dashboard":"terrazzo-panel.a1"}}]}"""
+"now":{"scale":1.5,"font_scale":1.33333,"page":2,"pages":5,"dashboard":"terrazzo-panel.a1"}}]}"""
 
 private const val CONTENT =
   """{"dashboards":[{"dashboard":"lovelace","title":"Home","views":[{"view":"rooms","title":"Rooms",
