@@ -1275,6 +1275,42 @@ TEXT_LINE = 17.6
 TEXT_LETTER = 8
 
 
+# The narrowest a grid makes a card, in dp: too narrow for its `columns` of them, it has fewer to a row. As the
+# design server does (`gridMinCellWidthDp`, and `HaGridLayout.plan`, whose narrow rows are made for
+# [GRID_NARROW]).
+GRID_CELLS = {"button": 80, "entity": 120, "tile": 140, "picture": 140, "picture-entity": 140, "picture-glance": 140}
+GRID_CELL = 240
+GRID_NARROW = 288
+
+
+def cards_across(card, width=None):
+    """How many cards [card] draws side by side in [width] dp: a horizontal stack all of them, a vertical one each on
+    its own, a grid its `columns` where they fit. None for a card that isn't one of these."""
+    children = [unwrap(c) for c in card.get("cards") if isinstance(c, dict)] if isinstance(card.get("cards"), list) else []
+    kind = card.get("type")
+    if not children or kind not in ("horizontal-stack", "vertical-stack", "grid"):
+        return None
+    if kind != "grid":
+        return len(children) if kind == "horizontal-stack" else 1
+    columns = max(1, _int(card.get("columns"), 3))
+    if not width:
+        return columns
+    # A picture, a button and a design of one's own stay as wide as a column, however few they are.
+    if not any(_keeps_column(child) for child in children):
+        columns = min(columns, len(children))
+    least = max(1 if placed_design(child) else GRID_CELLS.get(_text(child.get("type")), GRID_CELL) for child in children)
+    needed = columns * (least + ROW_GAP) - ROW_GAP
+    if columns == 1 or width >= needed:
+        return columns
+    return max(1, min(columns - 1, (min(GRID_NARROW, needed - 1) + ROW_GAP) // (least + ROW_GAP)))
+
+
+def _keeps_column(child):
+    """Whether [child] is as wide as a column of its grid in a row with fewer cards too (`gridKeepsColumnWidth`)."""
+    kind = _text(child.get("type")) or ""
+    return bool(placed_design(child)) or kind == "button" or kind.startswith("picture")
+
+
 def drawn_height(card, width=None, font_scale=1):
     """About how tall [card] is drawn on a small player, in dp, in a column [width] dp wide, with text
     [font_scale] times its size. Where it isn't known, as tall as its rows on the grid."""
@@ -1307,8 +1343,7 @@ def drawn_height(card, width=None, font_scale=1):
         return CARD_PADDING + math.ceil(title + TEXT_LINE * (1 + larger) * lines)
     children = card.get("cards")
     children = [unwrap(c) for c in children if isinstance(c, dict)] if isinstance(children, list) else []
-    across = {"horizontal-stack": len(children), "vertical-stack": 1, "grid": _int(card.get("columns"), 3)}.get(kind)
-    if children and across:
+    if across := cards_across(card, width):
         share = width and (width - ROW_GAP * (across - 1)) // across
         heights = [drawn_height(c, share, font_scale) for c in children]
         rows = [max(heights[i : i + across]) for i in range(0, len(heights), across)]
@@ -2330,8 +2365,8 @@ class _Cell(NamedTuple):
 # What makes one way of filling a view's screens better than another ([_rich_screens]). A screen costs 1, and each of
 # these is how much of a screen it is worth to avoid it.
 _COST_EMPTY = 1.2  # A screen with nothing on it: by the square of the share left empty.
-_COST_UNNAMED = 0.7  # Cards without the heading they are under, where they start.
-_COST_UNNAMED_REST = 0.25  # The same, when the screen before had it.
+_COST_UNNAMED = 0.9  # Cards without the heading they are under, where they start.
+_COST_UNNAMED_REST = 0.3  # The same, when the screen before had it.
 _COST_CUT = 0.12  # Cards of one heading that go on over to the next screen.
 _COST_WRAPPED = 0.08  # Or over to the next column, beside the cards of another.
 _COST_MIXED = 0.06  # Each heading more than there are columns.
@@ -2360,7 +2395,9 @@ def _rich_cells(cards, width, height, most, skip, apart, config, font_scale, tex
             if not placed_design(card):
                 low = high = {n: tall if tall > height else math.ceil(min(height, tall * frame)) for n, tall in low.items()}
         own = own_columns(card, width)
-        is_narrow = own[0] > 1 if own else card.get("type") in _RICH_SIZES.keys() - {"picture-entity"}
+        # A dial's own design across the whole screen has its dial no larger, or none.
+        fills = _DIALS if own and own[0] == 1 else _RICH_SIZES.keys() - {"picture-entity"}
+        is_narrow = bool(own and own[0] > 1) or card.get("type") in fills
         kinds = tuple(printer_kind(c) for c in printer_cards(card))
         cell = _Cell(at, part, letter, 0, group, low, high, card.get("type") == "markdown", is_narrow, kinds)
         if min(low.values()) > height:
@@ -2819,7 +2856,7 @@ def cap_pictures(card, width, max_area):
     if isinstance(card.get("card"), dict):
         out["card"] = cap_pictures(card["card"], width, max_area)
     if isinstance(card.get("cards"), list):
-        across = {"horizontal-stack": len(card["cards"]), "grid": _int(card.get("columns"), 3)}.get(kind, 1) or 1
+        across = cards_across(card, width) or 1
         share = (width - ROW_GAP * (across - 1)) / across
         out["cards"] = [cap_pictures(c, share, max_area) for c in card["cards"]]
     return out
@@ -2842,7 +2879,7 @@ def low_dials(card, width, height, font_scale=1):
         return {**card, "controls": "beside"} if height < drawn_height(card, width, font_scale) and width >= WIDE_DIAL else card
     out = dict(card)
     if isinstance(card.get("cards"), list):
-        across = {"horizontal-stack": len(card["cards"]), "grid": _int(card.get("columns"), 3)}.get(kind, 1) or 1
+        across = cards_across(card, width) or 1
         share = (width - ROW_GAP * (across - 1)) / across
         out["cards"] = [low_dials(c, share, height, font_scale) for c in card["cards"]]
     if isinstance(card.get("card"), dict):
@@ -2871,7 +2908,7 @@ def readable_names(card, width, font_scale=1):
             tiles.append((across, letters * TEXT_LETTER * font_scale + _TILE_AROUND > across))
         find(value.get("card"), across)
         if isinstance(value.get("cards"), list):
-            count = {"horizontal-stack": len(value["cards"]), "grid": _int(value.get("columns"), 3)}.get(kind, 1) or 1
+            count = cards_across(value, across) or 1
             for child in value["cards"]:
                 find(child, (across - ROW_GAP * (count - 1)) / count)
 
@@ -2888,7 +2925,7 @@ def readable_names(card, width, font_scale=1):
         if isinstance(value.get("card"), dict):
             out["card"] = place(value["card"], across)
         if isinstance(value.get("cards"), list):
-            count = {"horizontal-stack": len(value["cards"]), "grid": _int(value.get("columns"), 3)}.get(kind, 1) or 1
+            count = cards_across(value, across) or 1
             out["cards"] = [place(child, (across - ROW_GAP * (count - 1)) / count) for child in value["cards"]]
         return out
 
@@ -3394,15 +3431,17 @@ def _entity_at(card, x, y, width, font_scale=1):
     title = CARD_TITLE + TITLE_GROWTH * larger if _text(card.get("title")) else 0
     children = card.get("cards")
     children = [unwrap(c) for c in children if isinstance(c, dict)] if isinstance(children, list) else []
-    across = {"horizontal-stack": len(children), "vertical-stack": 1, "grid": _int(card.get("columns"), 3)}.get(kind)
-    if children and across:
+    if across := cards_across(card, width):
         share = (width - ROW_GAP * (across - 1)) / across
-        column = min(max(int(x // (share + ROW_GAP)), 0), across - 1)
+        stretches = kind == "grid" and not any(_keeps_column(child) for child in children)
         top = title
         for first in range(0, len(children), across):
             row = children[first : first + across]
             height = max(drawn_height(c, int(share), font_scale) for c in row)
             if y < top + height + ROW_GAP / 2:
+                if stretches and len(row) < across:
+                    share = (width - ROW_GAP * (len(row) - 1)) / len(row)
+                column = max(int(x // (share + ROW_GAP)), 0)
                 if column >= len(row):
                     return None
                 return _entity_at(row[column], x - column * (share + ROW_GAP), y - top, share, font_scale)
