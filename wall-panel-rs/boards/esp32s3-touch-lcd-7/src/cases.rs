@@ -19,7 +19,7 @@ use terrazzo_wall_cases::{CASES, Case, Moves, finger};
 use terrazzo_wall_panel::{Change, WallPanel};
 
 use crate::ahead::Spares;
-use crate::bench::{Fonts, MHZ, NAMES, PARTS, counters, median, micros};
+use crate::bench::{Fonts, MHZ, NAMES, PARTS, counters, median, micros, show};
 use crate::{life, log};
 
 /// How many frames of each kind there are after the first.
@@ -45,6 +45,8 @@ struct Frames {
     /// How often the counters were on before, which is what `code.py` calls a frame by.
     first: u32,
     taken: Vec<[u32; COLUMNS]>,
+    /// The last one was shown.
+    is_flushed: bool,
 }
 
 /// Counts the frames of all cases.
@@ -61,6 +63,14 @@ impl Frames {
             sum: 0x811c_9dc5,
             first: counted.0,
             taken: Vec::new(),
+            is_flushed: false,
+        }
+    }
+
+    /// Tells the panel, if it was what drew last, that the frames have changed places.
+    fn tell(&self, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
+        if self.is_flushed {
+            let Ok(()) = panel.swapped(board.canvas().0);
         }
     }
 
@@ -91,7 +101,8 @@ impl Frames {
         }
         self.taken.push(row);
         // The player counts no frame that it left as it was.
-        if (pixels > 0 || is_new)
+        self.is_flushed = pixels > 0 || is_new;
+        if self.is_flushed
             && let Err(error) = board.flush()
         {
             log!("screen: {error}");
@@ -108,6 +119,7 @@ impl Frames {
             sum,
             first,
             taken,
+            is_flushed: _,
         } = self;
         let others = taken.iter().enumerate();
         let others = others.filter(|(i, _)| *i > 0 && *i != COLD);
@@ -145,7 +157,7 @@ fn settle(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7, fonts: &Fonts) {
         let (time, age) = (board.time(), board.frame_age());
         let Ok(frame) = panel.draw(time, board.canvas().0, fonts, age);
         if frame.is_drawn {
-            let _ = board.flush();
+            show(panel, board);
         }
         if frame.next != NextFrame::Now {
             return;
@@ -198,6 +210,7 @@ fn screen(
                 let Ok(_) = panel.draw(time, board.canvas().0, fonts, 0);
                 (false, ())
             });
+            frames.tell(panel, board);
         }
         frames.print();
         settle(panel, board, fonts);
@@ -221,6 +234,7 @@ fn screen(
                 let Ok(frame) = panel.draw(time, board.canvas().0, fonts, age);
                 (false, frame.next)
             });
+            frames.tell(panel, board);
             let begun = Instant::now();
             if next == NextFrame::Now {
                 settle(panel, board, fonts);
@@ -264,6 +278,7 @@ fn turns(
             frames.take(counted, board, |board| {
                 (true, turn(panel, board, fonts, spares))
             });
+            frames.tell(panel, board);
             if is_shown {
                 frames.print();
             }

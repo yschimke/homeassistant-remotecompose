@@ -446,6 +446,11 @@ impl<C: PanelColor> Marks<C> {
         undo_all(&mut self.drawn, next)
     }
 
+    /// Takes them out of the frame on the glass, until it is painted again.
+    pub(crate) fn lift<D: DrawTarget<Color = C>>(&mut self, shown: &mut D) -> Result<(), D::Error> {
+        undo_all(&mut self.shown, shown)
+    }
+
     /// Takes them out of the frame to draw on.
     pub(crate) fn undo<D: DrawTarget<Color = C>>(&mut self, next: &mut D) -> Result<(), D::Error> {
         undo_all(&mut self.drawn, next)

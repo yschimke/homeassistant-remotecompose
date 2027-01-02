@@ -8,6 +8,7 @@ use embedded_graphics::geometry::{Point, Size};
 use embedded_graphics::primitives::Rectangle;
 use rc_player::{FontSpec, Fonts, PanelColor, TouchEvent, TouchPhase};
 
+use crate::cover::{Look, Patch};
 use crate::touchable::Area;
 
 /// How long it shows, in milliseconds.
@@ -113,8 +114,9 @@ pub(crate) struct Overlay {
     is_out: bool,
     /// The bar stays when the rest goes.
     keeps_bar: bool,
-    /// What can be tapped, as it was drawn.
+    /// What can be tapped, once that was looked for.
     areas: Vec<Area>,
+    is_outlined: bool,
     /// Since the first frame it was in.
     since: Option<u64>,
     finger: Finger,
@@ -133,6 +135,11 @@ impl Overlay {
         self.is_out || self.keeps_bar
     }
 
+    /// Whether the bar stays.
+    pub(crate) fn keeps_bar(&self) -> bool {
+        self.keeps_bar
+    }
+
     pub(crate) fn keep_bar(&mut self, keeps_bar: bool) {
         self.keeps_bar = keeps_bar;
     }
@@ -147,6 +154,7 @@ impl Overlay {
         self.is_paging = false;
         // Kept by nothing: the panel is short of memory.
         self.areas = Vec::new();
+        self.is_outlined = false;
         core::mem::take(&mut self.is_out)
     }
 
@@ -163,6 +171,7 @@ impl Overlay {
 
     /// Another design is on the screen.
     pub(crate) fn design_changed(&mut self) {
+        self.is_outlined = false;
         if core::mem::take(&mut self.is_paging) && self.is_out {
             self.since = None;
         } else {
@@ -170,13 +179,15 @@ impl Overlay {
         }
     }
 
-    /// Hides it when it has been long enough. True when it did.
-    pub(crate) fn expire(&mut self, now: u64) -> bool {
+    /// Hides it when it has been long enough.
+    pub(crate) fn expire(&mut self, now: u64) {
         if !self.is_out {
-            return false;
+            return;
         }
         let since = *self.since.get_or_insert(now);
-        now.saturating_sub(since) >= SHOWS && self.hide()
+        if now.saturating_sub(since) >= SHOWS {
+            self.hide();
+        }
     }
 
     /// When to look again, in milliseconds. None: there is nothing to wait for.
@@ -185,18 +196,20 @@ impl Overlay {
         u32::try_from(SHOWS.saturating_sub(now.saturating_sub(since))).ok()
     }
 
-    /// Takes what the bar is to say. True when it says something else.
-    pub(crate) fn say(&mut self, bar: Bar) -> bool {
-        let is_new = self.bar != bar;
+    /// Takes what the bar is to say.
+    pub(crate) fn say(&mut self, bar: Bar) {
         self.bar = bar;
-        is_new
     }
 
-    /// Takes what can be tapped. True when that isn't what is outlined.
-    pub(crate) fn outline(&mut self, areas: Vec<Area>) -> bool {
-        let is_new = self.areas != areas;
+    /// Takes what can be tapped.
+    pub(crate) fn outline(&mut self, areas: Vec<Area>) {
         self.areas = areas;
-        is_new
+        self.is_outlined = true;
+    }
+
+    /// Whether it has yet to know that.
+    pub(crate) fn needs_outline(&self) -> bool {
+        self.is_out && !self.is_outlined
     }
 
     /// Takes the next touch, in dp, on a screen of this size.
@@ -279,102 +292,150 @@ impl Overlay {
         }
     }
 
-    /// Draws it over the frame.
-    pub(crate) fn draw<D, F: Fonts>(
-        &self,
-        scale: f32,
-        font_scale: f32,
-        target: &mut D,
-        fonts: &F,
-    ) -> Result<(), D::Error>
-    where
-        D: DrawTarget<Color: PanelColor>,
-    {
+    /// What of it is over the frame, from the bottom up.
+    pub(crate) fn patches(&self, screen: Size, scale: f32) -> Vec<Patch> {
+        let mut patches = Vec::new();
         if !self.has_bar() {
-            return Ok(());
+            return patches;
         }
-        let bar = &self.bar;
-        let screen = target.bounding_box().size;
         let (width, height) = (screen.width as f32 / scale, screen.height as f32 / scale);
         let top = height - BAR;
-        let mut pen = Pen { target, scale };
-        for &[left, above, right, below] in &self.areas {
-            // What the bar covers can't be tapped.
-            let below = below.min(top);
-            if below - above < 2.0 * LINE {
-                continue;
+        let all = Rectangle::new(Point::zero(), screen);
+        let mut add = |area: Area, look: Look| {
+            let area = in_pixels(area, scale).intersection(&all);
+            // One that another hides altogether would be taken for it.
+            let is_there = patches.iter().any(|patch: &Patch| patch.area == area);
+            if !area.is_zero_sized() && !is_there {
+                patches.push(Patch { area, look });
             }
-            pen.fill([left, above, right, above + LINE], ACCENT)?;
-            pen.fill([left, below - LINE, right, below], ACCENT)?;
-            pen.fill([left, above + LINE, left + LINE, below - LINE], ACCENT)?;
-            pen.fill([right - LINE, above + LINE, right, below - LINE], ACCENT)?;
-        }
-
-        let [wide, high] = MARK;
-        let middle = top / 2.0;
-        let (above, below) = (middle - high / 2.0, middle + high / 2.0);
-        if self.is_out && bar.has_previous {
-            pen.fill([0.0, above, wide, below], GROUND)?;
-            pen.arrow([wide / 2.0, middle], false, false, LIGHT)?;
-        }
-        if self.is_out && bar.has_next {
-            pen.fill([width - wide, above, width, below], GROUND)?;
-            pen.arrow([width - wide / 2.0, middle], true, false, LIGHT)?;
-        }
-
-        pen.fill([0.0, top, width, height], GROUND)?;
-        let middle = top + BAR / 2.0;
-        let color = |works: bool| if works { LIGHT } else { FAINT };
-        let mut left = 12.0;
-        if bar.can_go_back {
-            pen.arrow([BUTTON / 2.0, middle], false, true, LIGHT)?;
-            left = BUTTON;
-        }
-        let at = [width - 1.5 * BUTTON, middle];
-        pen.arrow(at, false, false, color(bar.has_previous))?;
-        let at = [width - 0.5 * BUTTON, middle];
-        pen.arrow(at, true, false, color(bar.has_next))?;
-
-        let font = font(TEXT * scale * font_scale);
-        let metrics = fonts.metrics(&font);
-        let baseline = middle * scale + (metrics.ascent - metrics.descent) / 2.0;
-        let style = width - 2.0 * BUTTON - STYLE;
-        // Lighter than the bar, as nothing else says that the word is a button.
-        let button = [style + 4.0, top + 6.0, style + STYLE - 4.0, height - 6.0];
-        pen.fill(button, FAINT)?;
-        let keep = style - BUTTON;
-        let color = if self.keeps_bar { ACCENT } else { LIGHT };
-        pen.pin([keep + BUTTON / 2.0, middle], color)?;
-        let word = "Style";
-        let wide: f32 = word.chars().map(|c| fonts.advance(&font, c)).sum();
-        let from = (style + STYLE / 2.0) * scale - wide / 2.0;
-        let room = [from, (style + STYLE) * scale];
-        write(word, &font, room, baseline, target, fonts)?;
-        let mut right = (keep - 4.0) * scale;
-        if bar.has_dashboards {
-            let from = if bar.can_go_back { BUTTON } else { 0.0 };
-            let mut pen = Pen { target, scale };
-            pen.fill([from + 4.0, top + 6.0, keep, height - 6.0], FAINT)?;
-            pen.grid([from + 20.0, middle], LIGHT)?;
-            left = from + 34.0;
-            right -= 4.0 * scale;
-        }
-        let (at, count) = bar.at;
-        if at > 0 {
-            let position = alloc::format!("{at} of {count}");
-            let wide = |text: &str| text.chars().map(|c| fonts.advance(&font, c)).sum::<f32>();
-            let from = right - wide(&position);
-            let end = from - 8.0 * scale;
-            // It gives way where next to nothing of the title would be left.
-            if end - left * scale >= wide(&bar.title).min(TITLE * scale) {
-                let room = [from, right + 1.0];
-                write(&position, &font, room, baseline, target, fonts)?;
-                right = end;
+        };
+        if self.is_out {
+            for &[left, above, right, below] in &self.areas {
+                // What the bar covers can't be tapped.
+                let below = below.min(top);
+                if below - above < 2.0 * LINE {
+                    continue;
+                }
+                add([left, above, right, above + LINE], Look::Edge);
+                add([left, below - LINE, right, below], Look::Edge);
+                add([left, above + LINE, left + LINE, below - LINE], Look::Edge);
+                add(
+                    [right - LINE, above + LINE, right, below - LINE],
+                    Look::Edge,
+                );
+            }
+            let [wide, high] = MARK;
+            let middle = top / 2.0;
+            let (above, below) = (middle - high / 2.0, middle + high / 2.0);
+            if self.bar.has_previous {
+                add([0.0, above, wide, below], Look::Arrow { is_right: false });
+            }
+            if self.bar.has_next {
+                add(
+                    [width - wide, above, width, below],
+                    Look::Arrow { is_right: true },
+                );
             }
         }
-        let room = [left * scale, right];
-        write(&bar.title, &font, room, baseline, target, fonts)
+        add(
+            [0.0, top, width, height],
+            Look::Bar(self.bar.clone(), self.keeps_bar),
+        );
+        patches
     }
+}
+
+/// Draws the mark at an edge that a swipe from there goes somewhere.
+pub(crate) fn draw_arrow<D: DrawTarget<Color: PanelColor>>(
+    area: Rectangle,
+    is_right: bool,
+    scale: f32,
+    target: &mut D,
+) -> Result<(), D::Error> {
+    let screen = target.bounding_box().size;
+    let (width, height) = (screen.width as f32 / scale, screen.height as f32 / scale);
+    let [r, g, b] = GROUND;
+    target.fill_solid(&area, D::Color::from_rgb8(r, g, b))?;
+    let half = MARK[0] / 2.0;
+    let x = if is_right { width - half } else { half };
+    let middle = (height - BAR) / 2.0;
+    Pen { target, scale }.arrow([x, middle], is_right, false, LIGHT)
+}
+
+/// Draws the bar along the bottom. One that `stays` has its pin in.
+pub(crate) fn draw_bar<D, F: Fonts>(
+    bar: &Bar,
+    stays: bool,
+    [scale, font_scale]: [f32; 2],
+    target: &mut D,
+    fonts: &F,
+) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color: PanelColor>,
+{
+    let screen = target.bounding_box().size;
+    let (width, height) = (screen.width as f32 / scale, screen.height as f32 / scale);
+    let top = height - BAR;
+    let mut pen = Pen { target, scale };
+    pen.fill([0.0, top, width, height], GROUND)?;
+    let middle = top + BAR / 2.0;
+    let color = |works: bool| if works { LIGHT } else { FAINT };
+    let mut left = 12.0;
+    if bar.can_go_back {
+        pen.arrow([BUTTON / 2.0, middle], false, true, LIGHT)?;
+        left = BUTTON;
+    }
+    let at = [width - 1.5 * BUTTON, middle];
+    pen.arrow(at, false, false, color(bar.has_previous))?;
+    let at = [width - 0.5 * BUTTON, middle];
+    pen.arrow(at, true, false, color(bar.has_next))?;
+
+    let font = font(TEXT * scale * font_scale);
+    let metrics = fonts.metrics(&font);
+    let baseline = middle * scale + (metrics.ascent - metrics.descent) / 2.0;
+    let style = width - 2.0 * BUTTON - STYLE;
+    // Lighter than the bar, as nothing else says that the word is a button.
+    let button = [style + 4.0, top + 6.0, style + STYLE - 4.0, height - 6.0];
+    pen.fill(button, FAINT)?;
+    let keep = style - BUTTON;
+    let color = if stays { ACCENT } else { LIGHT };
+    pen.pin([keep + BUTTON / 2.0, middle], color)?;
+    let word = "Style";
+    let wide: f32 = word.chars().map(|c| fonts.advance(&font, c)).sum();
+    let from = (style + STYLE / 2.0) * scale - wide / 2.0;
+    let room = [from, (style + STYLE) * scale];
+    write(word, &font, room, baseline, target, fonts)?;
+    let mut right = (keep - 4.0) * scale;
+    if bar.has_dashboards {
+        let from = if bar.can_go_back { BUTTON } else { 0.0 };
+        let mut pen = Pen { target, scale };
+        pen.fill([from + 4.0, top + 6.0, keep, height - 6.0], FAINT)?;
+        pen.grid([from + 20.0, middle], LIGHT)?;
+        left = from + 34.0;
+        right -= 4.0 * scale;
+    }
+    let (at, count) = bar.at;
+    if at > 0 {
+        let position = alloc::format!("{at} of {count}");
+        let wide = |text: &str| text.chars().map(|c| fonts.advance(&font, c)).sum::<f32>();
+        let from = right - wide(&position);
+        let end = from - 8.0 * scale;
+        // It gives way where next to nothing of the title would be left.
+        if end - left * scale >= wide(&bar.title).min(TITLE * scale) {
+            let room = [from, right + 1.0];
+            write(&position, &font, room, baseline, target, fonts)?;
+            right = end;
+        }
+    }
+    let room = [left * scale, right];
+    write(&bar.title, &font, room, baseline, target, fonts)
+}
+
+fn in_pixels(area: Area, scale: f32) -> Rectangle {
+    let [left, top, right, bottom] = area.map(|dp| (dp * scale + 0.5) as i32);
+    let size = [right.saturating_sub(left), bottom.saturating_sub(top)];
+    let [width, height] = size.map(|side| u32::try_from(side).unwrap_or(0));
+    Rectangle::new(Point::new(left, top), Size::new(width, height))
 }
 
 /// Draws in dp.
@@ -385,10 +446,7 @@ pub(crate) struct Pen<'a, D> {
 
 impl<D: DrawTarget<Color: PanelColor>> Pen<'_, D> {
     pub(crate) fn fill(&mut self, area: Area, [r, g, b]: [u8; 3]) -> Result<(), D::Error> {
-        let [left, top, right, bottom] = area.map(|dp| (dp * self.scale + 0.5) as i32);
-        let size = [right.saturating_sub(left), bottom.saturating_sub(top)];
-        let [width, height] = size.map(|side| u32::try_from(side).unwrap_or(0));
-        let area = Rectangle::new(Point::new(left, top), Size::new(width, height));
+        let area = in_pixels(area, self.scale);
         self.target.fill_solid(&area, D::Color::from_rgb8(r, g, b))
     }
 
