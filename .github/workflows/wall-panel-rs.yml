@@ -60,3 +60,5 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - run: python3 -m unittest panel_test
+      - run: python3 -m unittest estimate_test
+        working-directory: wall-panel-rs/simulator

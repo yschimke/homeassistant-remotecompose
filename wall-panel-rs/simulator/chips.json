@@ -1,0 +1,35 @@
+{
+  "about": "Chips and boards to estimate for with estimate.py. Everything here is rough. Clocks and bandwidths are from data sheets; `core` is CoreMark per MHz of one core, and the ESP32-S3's is 2.77. Looked up on 2027-01-02.",
+  "memories": {
+    "s3": {"about": "octal PSRAM at 80 MHz, 160 MB/s; code from flash at 20 to 40 MB/s", "set": {}},
+    "slow-psram": {"about": "185 MB/s, the one PSRAM copy that somebody timed on an ESP32-P4; code from there too", "set": {"data_cache_kb": 64, "psram_byte_x16": 21, "psram_read_over": 39, "psram_write_over": 36, "flash_byte_x16": 21, "flash_over": 39}},
+    "psram-500": {"about": "octal PSRAM at 250 MHz, 500 MB/s on paper; code from there too", "set": {"data_cache_kb": 64, "psram_byte_x16": 8, "psram_read_over": 12, "psram_write_over": 12, "flash_byte_x16": 8, "flash_over": 12}},
+    "psram-800": {"about": "16-line PSRAM at 200 MHz, 800 MB/s on paper; code from there too. A 64 KB cache stands for the second-level one", "set": {"code_cache_kb": 64, "data_cache_kb": 64, "psram_byte_x16": 5, "psram_read_over": 16, "psram_write_over": 15, "flash_byte_x16": 5, "flash_over": 16}},
+    "psram-800-flash-400": {"about": "the same PSRAM, with code from fast flash", "set": {"psram_byte_x16": 5, "psram_read_over": 16, "psram_write_over": 15, "flash_byte_x16": 10, "flash_over": 30}},
+    "psram-288": {"about": "octal PSRAM at 144 MHz, 288 MB/s on paper; code from flash at 48 MB/s", "set": {"psram_byte_x16": 13, "psram_read_over": 24, "psram_write_over": 22, "flash_byte_x16": 80, "flash_over": 60}},
+    "on-chip": {"about": "pictures and code in the chip's own memory, or memory as fast as a small computer's", "set": {"psram_byte_x16": 4, "psram_read_over": 2, "psram_write_over": 2, "flash_byte_x16": 4, "flash_over": 6}}
+  },
+  "graphics": {
+    "about": "What share of a part's time each kind of hardware could save, at least and at most. Guesses, apart from a fill by the PPA, which is 3.1 times as fast (esp-hal PR 7152). The player uses none of it yet.",
+    "none": {},
+    "2d": {"clear": [0.5, 0.7], "straight": [0, 0.5], "round": [0, 0.4], "bitmaps": [0.3, 0.6]},
+    "2.5d": {"clear": [0.7, 0.85], "straight": [0.4, 0.8], "round": [0.3, 0.6], "paths": [0, 0.2], "text": [0.2, 0.5], "bitmaps": [0.7, 0.9]},
+    "2.5d-vector": {"clear": [0.7, 0.85], "straight": [0.4, 0.8], "round": [0.5, 0.85], "paths": [0.4, 0.8], "text": [0.3, 0.7], "bitmaps": [0.7, 0.9]}
+  },
+  "boards": [
+    {"name": "Yours: Waveshare 7\", ESP32-S3", "mhz": 240, "core": 2.77, "memory": ["s3", "s3"], "graphics": "none", "screen": [800, 480]},
+    {"name": "VIEWE 4.3\", ESP32-S31", "mhz": 320, "core": 3.43, "memory": ["slow-psram", "psram-500"], "graphics": "2d", "screen": [800, 480]},
+    {"name": "Waveshare 4\" wall box, ESP32-P4", "mhz": 400, "core": 3.46, "memory": ["slow-psram", "psram-800"], "graphics": "2d", "screen": [720, 720]},
+    {"name": "Waveshare 7B, ESP32-P4", "mhz": 400, "core": 3.46, "memory": ["slow-psram", "psram-800"], "graphics": "2d", "screen": [1024, 600]},
+    {"name": "Waveshare 8\" or 10.1\" cased, ESP32-P4", "mhz": 400, "core": 3.46, "memory": ["slow-psram", "psram-800"], "graphics": "2d", "screen": [1280, 800]},
+    {"name": "ST STM32U5G9J-DK2, 5\"", "mhz": 160, "core": 4.09, "memory": ["on-chip", "on-chip"], "graphics": "2.5d-vector", "screen": [800, 480]},
+    {"name": "ST STM32H7S78-DK, 5\"", "mhz": 600, "core": 5.01, "memory": ["slow-psram", "psram-800-flash-400"], "graphics": "2.5d", "screen": [800, 480]},
+    {"name": "ST STM32N6570-DK, 5\"", "mhz": 800, "core": 4.4, "memory": ["psram-800-flash-400", "on-chip"], "graphics": "2.5d", "screen": [800, 480]},
+    {"name": "Raspberry Pi 4 and Touch Display 2, 7\"", "mhz": 1800, "core": 5.5, "memory": ["psram-800", "on-chip"], "graphics": "none", "screen": [1280, 720]},
+    {"name": "Round 1.75\" AMOLED, ESP32-S3", "mhz": 240, "core": 2.77, "memory": ["s3", "s3"], "graphics": "none", "screen": [466, 466]},
+    {"name": "Round 1.75\" AMOLED knob, ESP32-P4", "mhz": 400, "core": 3.46, "memory": ["slow-psram", "psram-800"], "graphics": "2d", "screen": [466, 466]},
+    {"name": "Round 3.4\", ESP32-P4", "mhz": 400, "core": 3.46, "memory": ["slow-psram", "psram-800"], "graphics": "2d", "screen": [800, 800]},
+    {"name": "Square 2.16\" AMOLED, LilyGO T-Display SF32", "mhz": 192, "core": 4.09, "memory": ["psram-288", "psram-288"], "graphics": "2.5d", "screen": [480, 480]},
+    {"name": "Round 1.4\" AMOLED, Ambiq Apollo510 kit", "mhz": 250, "core": 4.4, "memory": ["on-chip", "on-chip"], "graphics": "2.5d-vector", "screen": [454, 454]}
+  ]
+}
