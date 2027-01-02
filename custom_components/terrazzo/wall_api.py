@@ -2283,8 +2283,10 @@ def _rich_parts(card):
     if placed_design(card) or not isinstance(children, list) or not children:
         return None
     children = [unwrap(child) for child in children]
-    if any(not isinstance(child, dict) or "visibility" in child or _rich_letter(child, {}) == "n" for child in children):
+    if any(not isinstance(child, dict) or _rich_letter(child, {}) == "n" for child in children):
         return None
+    if any(key in child for child in children for key in ("visibility", PLACED_VISIBILITY)):
+        return None  # One that hides leaves its room to the others there.
     return children
 
 
@@ -2572,6 +2574,12 @@ def _rich_screens(view, height, width, apart, skip, config, font_scale, texts, r
                     continue
                 cells = run[start:end]
                 before = run[start - 1] if start else None
+                if len(cells) == 1 and cells[0].low[1] > height:
+                    # It only fits beside another. Alone it has a screen like one that is taller than any column.
+                    cost = ways[start][0] + 1 + _COST_UNNAMED
+                    if ways[end] is None or cost < ways[end][0]:
+                        ways[end] = cost, start, (1, [], [[(cells[0], cells[0].at, height)]])
+                    continue
                 for across in range(1, min(most, len(cells)) + 1):
                     page = _rich_page(cells, before, after, across, width, height, heading, headings)
                     if page and (ways[end] is None or ways[start][0] + page[0] < ways[end][0]):

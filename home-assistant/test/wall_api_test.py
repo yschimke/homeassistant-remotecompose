@@ -1690,6 +1690,20 @@ class RichTest(unittest.TestCase):
         self.assertEqual([['heading', ('gauge', 262, 130), ('sensor', 262, 130)], [('tile', 262, 160), 'entities']],
                          self.cells(self.HOME, second))
 
+    def test_a_card_that_only_fits_beside_another_has_a_screen_when_alone(self):
+        picture = {'type': 'picture-entity', 'entity': 'camera.door', 'name': 'Door'}
+        config, ids = self.drawn([{'cards': [picture]}], height=240)
+        self.assertEqual(1, len(ids))
+        self.assertEqual(picture, wall.find_card(config, ids[0]))
+        config, ids = self.drawn([{'cards': [picture, {**picture, 'name': 'Gate'}, {**picture, 'name': 'Hall'}]}], height=240)
+        self.assertEqual({'Door', 'Gate', 'Hall'}, {n for cid in ids for n in ('Door', 'Gate', 'Hall') if n in str(self.names(config, cid))})
+
+    def test_a_grid_with_a_card_that_may_hide_stays_whole(self):
+        hides = [{'condition': 'state', 'entity': 'sun.sun', 'state': 'up'}]
+        tiles = [{'type': 'tile', 'entity': 'light.a'}, {'type': wall.WRAPPER_CARD, 'visibility': hides, 'card': {'type': 'tile', 'entity': 'light.b'}}]
+        self.assertIsNone(wall._rich_parts({'type': 'grid', 'cards': tiles}))
+        self.assertIsNotNone(wall._rich_parts({'type': 'grid', 'cards': tiles[:1]}))
+
     def drawn(self, config, height=320, width=533, font_scale=4 / 3, **more):
         """Each screen of the first view, as its columns (after what goes across it) of what is in them."""
         config = {'views': [{'type': 'sections', 'sections': config}]}
