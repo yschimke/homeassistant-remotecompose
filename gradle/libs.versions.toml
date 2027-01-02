@@ -195,6 +195,15 @@ rc-creation-foundation = { module = "ee.schimke.composeai:rc-creation-foundation
 rc-widget-creation = { module = "ee.schimke.composeai:rc-widget-creation" }
 rc-player-compose = { module = "ee.schimke.composeai:rc-player-compose" }
 rc-player-edit = { module = "ee.schimke.composeai:rc-player-edit" }
+# Experimental extensions of the Compose player, and the host that negotiates them with each player.
+# On test classpaths only: see docs/architecture/card-player-extensions.md.
+rc-creation-bridge = { module = "ee.schimke.composeai:rc-creation-bridge" }
+rc-player-editstream = { module = "ee.schimke.composeai:rc-player-edit-stream" }
+rc-reactive-data = { module = "ee.schimke.composeai:rc-reactive-data" }
+rc-structured-data-compose = { module = "ee.schimke.composeai:rc-structured-data-compose" }
+rc-structured-data-creation = { module = "ee.schimke.composeai:rc-structured-data-creation" }
+rc-time-series-compose = { module = "ee.schimke.composeai:rc-time-series-compose" }
+rc-time-series-creation = { module = "ee.schimke.composeai:rc-time-series-creation" }
 rc-player-js-dist = { module = "ee.schimke.composeai:remote-compose-player-js-dist" }
 cmp-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose-multiplatform" }
 cmp-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "compose-multiplatform" }
