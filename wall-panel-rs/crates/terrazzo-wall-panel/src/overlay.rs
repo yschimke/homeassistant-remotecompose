@@ -19,6 +19,8 @@ pub(crate) const BAR: f32 = terrazzo_wall_client::BAR_DP as f32;
 pub(crate) const BUTTON: f32 = 56.0;
 /// How wide the button with a word on it is.
 const STYLE: f32 = 88.0;
+/// As much of a long title is there at least, before it says which screen this is.
+const TITLE: f32 = 80.0;
 /// How wide and high an edge's mark is, in dp.
 const MARK: [f32; 2] = [24.0, 56.0];
 /// How thick an outline is, in dp, and an arrow's line.
@@ -354,17 +356,21 @@ impl Overlay {
             let mut pen = Pen { target, scale };
             pen.fill([from + 4.0, top + 6.0, keep, height - 6.0], FAINT)?;
             pen.grid([from + 20.0, middle], LIGHT)?;
-            left = from + 36.0;
+            left = from + 34.0;
             right -= 4.0 * scale;
         }
         let (at, count) = bar.at;
         if at > 0 {
             let position = alloc::format!("{at} of {count}");
-            let wide: f32 = position.chars().map(|c| fonts.advance(&font, c)).sum();
-            right -= wide;
-            let room = [right, right + wide + 1.0];
-            write(&position, &font, room, baseline, target, fonts)?;
-            right -= 12.0 * scale;
+            let wide = |text: &str| text.chars().map(|c| fonts.advance(&font, c)).sum::<f32>();
+            let from = right - wide(&position);
+            let end = from - 8.0 * scale;
+            // It gives way where next to nothing of the title would be left.
+            if end - left * scale >= wide(&bar.title).min(TITLE * scale) {
+                let room = [from, right + 1.0];
+                write(&position, &font, room, baseline, target, fonts)?;
+                right = end;
+            }
         }
         let room = [left * scale, right];
         write(&bar.title, &font, room, baseline, target, fonts)

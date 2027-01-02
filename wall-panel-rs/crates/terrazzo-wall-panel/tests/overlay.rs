@@ -517,6 +517,25 @@ fn it_has_a_way_back_where_there_is_one() {
     assert_eq!(panel.client().place().0, "d");
 }
 
+/// The back button and the one with the title leave no room for which screen this is.
+#[test]
+fn a_title_with_little_room_comes_first() {
+    let (mut panel, mut screen) = started(1);
+    tap(&mut panel, 80.0, 50.0);
+    let to = br#"{"action": {"kind": "Navigate", "path": "/d2"}}"#;
+    answer(&mut panel, 200, to);
+    let views = br#"{"etag": "e", "views": [{"title": "Hall"}]}"#;
+    answer(&mut panel, 200, views);
+    answer_lower(&mut panel, "two");
+    draw(&mut panel, &mut screen, 1000);
+    tap(&mut panel, FREE.0, FREE.1);
+    draw(&mut panel, &mut screen, 2000);
+    let has_text =
+        |from, to| (from..to).any(|x| (366..384).any(|y| at(&screen, x, y) == color(0xE6_E6E6)));
+    assert!(has_text(90, 100), "Hall");
+    assert!(!has_text(132, 144), "1 of 2");
+}
+
 #[test]
 fn another_dashboard_hides_it() {
     let (mut panel, mut screen) = started(1);
@@ -764,13 +783,12 @@ fn a_dashboard_is_picked_from_the_list() {
 
 #[test]
 fn the_dashboard_in_use_starts_over() {
-    let (mut panel, _) = started(2);
+    let (mut panel, _) = choosing();
     panel.page(true);
     assert_eq!(panel.client().screen(), Some("s1"));
-    tap(&mut panel, FREE.0, FREE.1);
-    tap(&mut panel, DASHBOARDS.0, DASHBOARDS.1);
     tap(&mut panel, D.0, D.1);
-    answer(&mut panel, 200, br#"{"etag": "e", "views": [{}]}"#);
+    let path = answer(&mut panel, 200, br#"{"etag": "e", "views": [{}]}"#);
+    assert!(path.ends_with("/dashboards/d"), "{path}");
     answer_lower(&mut panel, "again");
     assert_eq!(panel.client().screen(), Some("s0"));
 }

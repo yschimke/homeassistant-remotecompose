@@ -1,5 +1,9 @@
 //! The panel on a frame buffer in memory, against a scripted Home Assistant.
-#![allow(clippy::panic, reason = "a test stops at the first surprise")]
+#![allow(
+    clippy::indexing_slicing,
+    clippy::panic,
+    reason = "a test stops at the first surprise"
+)]
 mod common;
 
 use common::{
