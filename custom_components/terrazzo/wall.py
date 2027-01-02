@@ -1179,18 +1179,11 @@ def _wall(hass):
 def page_of(hass, panel):
     """Which page of its view [panel] has on its screen, as `{"page": 1, "pages": 5}`: those it turns
     through. Empty when that isn't known, as before it has asked for them."""
-    place = panel.place
-    dashboard, view, screen = (place.get(key) for key in ("dashboard", "view", "screen"))
-    hubs = [
-        hub
-        for hub in _wall(hass).hubs.values()
-        if (hub.url_path or wall_api.DEFAULT_DASHBOARD) == dashboard
-        and hub.user.id == panel.user_id
-        and screen in hub.screens.get(view, ())
-    ]
-    if not hubs:
+    dashboard, view, screen = (panel.place.get(key) for key in ("dashboard", "view", "screen"))
+    # Its own hub: another panel's has other pages by the same ids, when that one's screen differs.
+    hub = _wall(hass).hubs.get(panel.hubs.get(dashboard))
+    if hub is None or screen not in hub.screens.get(view, ()):
         return {}
-    hub = max(hubs, key=lambda hub: hub.used)
     pages = [sid for sid in hub.screens[view] if sid == screen or not hub.store.is_hidden(sid)]
     return {"page": pages.index(screen) + 1, "pages": len(pages)}
 
@@ -1340,6 +1333,7 @@ class WallValuesView(HomeAssistantView):
         except wall_api.WallError as failure:
             return _error(failure)
         panel.wakes(hub.wake)
+        panel.plays(hub.url_path or wall_api.DEFAULT_DASHBOARD, hub.key)
         # `screens=<view>`: that view's screens (a player with a screen size), whose list can change
         # as screens without a design are split; else the cards asked for.
         screens_of = request.query.get("screens")

@@ -149,6 +149,11 @@ class _Poll:
         if self.panel is not None:
             self.panels._wakes[self.panel.id] = wake
 
+    def plays(self, dashboard, hub):
+        """It asks for [dashboard] from the hub with the key [hub]."""
+        if self.panel is not None:
+            self.panel.hubs[dashboard] = hub
+
     def packed(self):
         """Its view has other screens now: the page it is on may have another number."""
         if self.panel is not None:

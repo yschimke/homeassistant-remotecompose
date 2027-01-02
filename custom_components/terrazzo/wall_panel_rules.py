@@ -155,6 +155,8 @@ class Panel:
         self.revision = revision
         # What it last said of itself and its screen. Not saved.
         self.place = {}
+        # Dashboard → the key of the hub (wall.py) that packs it for this panel's screen. Not saved.
+        self.hubs = {}
         # (number, when it was given, the command).
         self.commands = []
         # Until when somebody watches its screen.
