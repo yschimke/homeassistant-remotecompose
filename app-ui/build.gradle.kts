@@ -103,6 +103,7 @@ kotlin {
       implementation(libs.ktor.server.cio)
       implementation(libs.ktor.server.websockets)
       // Cards over the player's experimental extensions (CardExtensionsTest).
+      implementation(project.dependencies.platform(libs.rc.players.bom))
       implementation(libs.rc.creation.bridge)
       implementation(libs.rc.player.editstream)
       implementation(libs.rc.reactive.data)
