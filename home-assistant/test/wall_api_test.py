@@ -1818,6 +1818,26 @@ class RichTest(unittest.TestCase):
         config, ids = self.drawn([{'cards': [door, *self.tiles('a', 'b')]}])
         self.assertEqual([(['door'], ['a', 'b'])], [self.names(config, cid) for cid in ids])
 
+    def test_a_dial_is_not_stretched_over_a_screen(self):
+        shape = (((262, 291), (533, 170)), 320, None)  # Across the screen its design has no dial.
+        dials = [{'type': 'thermostat', 'entity': f'climate.{name}', 'name': name, 'design_id': 'user:dial', wall.OWN_SHAPE: shape}
+                 for name in 'abc']
+        config, ids = self.drawn([{'cards': [*dials, *self.tiles('d')]}])
+        self.assertEqual([(['a'], ['b']), (['c'], ['d'])], [self.names(config, cid) for cid in ids])
+
+    def test_a_grid_too_narrow_for_its_columns_has_more_rows(self):
+        grid = {'type': 'grid', 'columns': 4, 'square': False, 'cards': self.tiles('a', 'b', 'c', 'd')}
+        self.assertEqual([4, 2, 2], [wall.cards_across(grid, width) for width in (584, 583, 262)])
+        self.assertEqual(1, wall.cards_across({**grid, 'cards': [{'type': 'entities', 'entities': []}] * 4}, 533))
+        self.assertEqual(wall.ROW_GAP + 2 * wall.drawn_height(grid, 600), wall.drawn_height(grid, 262))
+        # Buttons need less, and a picture stays as wide as a column of the grid.
+        self.assertEqual(3, wall.cards_across({**grid, 'cards': [{'type': 'button'}] * 4}, 262))
+        self.assertEqual(3, wall.cards_across({'type': 'grid', 'cards': [{'type': 'picture-entity'}]}, 533))
+        # A touch finds the card that is there, in a last row that is stretched too.
+        three = {**grid, 'cards': grid['cards'][:3]}
+        self.assertEqual(['light.a', 'light.b', 'light.c', 'light.c'],
+                         [wall._entity_at(three, x, y, 262) for x, y in ((20, 20), (200, 20), (20, 80), (200, 80))])
+
     def test_a_small_card_shares_a_screen_with_a_photo_drawn_smaller(self):
         photo = {'type': 'picture-entity', 'entity': 'camera.a', 'name': 'photo'}
         config, ids = self.drawn([{'cards': [photo, *self.tiles('a')]}])
