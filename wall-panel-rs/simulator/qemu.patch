@@ -2954,10 +2954,10 @@ index dd9359f..fe7fc7c 100644
  #endif
 diff --git a/target/xtensa/timing.c b/target/xtensa/timing.c
 new file mode 100644
-index 0000000..7c51189
+index 0000000..e74a5c5
 --- /dev/null
 +++ b/target/xtensa/timing.c
-@@ -0,0 +1,799 @@
+@@ -0,0 +1,803 @@
 +/*
 + * How long instructions and memory take on an ESP32-S3
 + *
@@ -3573,6 +3573,10 @@ index 0000000..7c51189
 +    int64_t now, done;
 +    uint32_t looked;
 +
++    /* What is fetched ahead by now is in the cache as well. */
++    if (preload.left && current_cpu) {
++        preload_until(icount_cpu_ticks(current_cpu));
++    }
 +    if (!c->sets || !cs || !icount_cycles) {
 +        return;
 +    }
