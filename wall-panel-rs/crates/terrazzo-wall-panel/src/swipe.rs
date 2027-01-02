@@ -133,7 +133,11 @@ pub(crate) enum Swipe {
     #[default]
     No,
     /// It came down here. The card doesn't know of it.
-    Maybe(TouchEvent),
+    Maybe {
+        start: TouchEvent,
+        /// It has been too far from there for a tap, wherever it is now.
+        has_strayed: bool,
+    },
     /// It has turned the page, and is still down.
     Done,
     /// It moves the screens.
@@ -158,7 +162,10 @@ impl Swipe {
             let at_edge = touch.x < EDGE || touch.x >= width - EDGE;
             let can_swipe = at_edge || !is_dragging();
             *self = if can_swipe {
-                Self::Maybe(touch)
+                Self::Maybe {
+                    start: touch,
+                    has_strayed: false,
+                }
             } else {
                 Self::No
             };
@@ -169,8 +176,10 @@ impl Swipe {
             };
         }
         let is_up = touch.phase != TouchPhase::Drag;
-        if let Self::Maybe(start) = *self {
+        if let Self::Maybe { start, has_strayed } = self {
+            let start = *start;
             let across = (touch.x - start.x).abs();
+            *has_strayed |= across.max((touch.y - start.y).abs()) > SLOP;
             let [left, right] = is_there;
             let can_slide = if touch.x < start.x { right } else { left };
             if can_slide && across > SLOP && across > (touch.y - start.y).abs() {
@@ -194,7 +203,7 @@ impl Swipe {
                 }
                 Touched::Kept
             }
-            &mut Self::Maybe(start) => {
+            &mut Self::Maybe { start, has_strayed } => {
                 let across = (touch.x - start.x).abs();
                 let down = (touch.y - start.y).abs();
                 if across >= FAR && across > down {
@@ -202,6 +211,10 @@ impl Swipe {
                     Touched::Page {
                         forward: touch.x < start.x,
                     }
+                } else if is_up && has_strayed {
+                    // It may be back where it began, where the card would take it for a tap.
+                    *self = Self::No;
+                    Touched::Kept
                 } else if is_up || (down > SLOP && down > across) {
                     *self = Self::No;
                     Touched::Card(Some(start))
@@ -215,7 +228,7 @@ impl Swipe {
     /// Stops waiting for a swipe. What it kept from the card, if anything.
     pub(crate) fn give_up(&mut self) -> Option<TouchEvent> {
         match core::mem::take(self) {
-            Self::Maybe(start) => Some(start),
+            Self::Maybe { start, .. } => Some(start),
             Self::No | Self::Done | Self::Sliding(_) | Self::Settling(_) => None,
         }
     }
@@ -266,7 +279,7 @@ impl Swipe {
         match self {
             Self::Sliding(_) => *self = Self::Done,
             Self::Settling(_) => *self = Self::No,
-            Self::No | Self::Maybe(_) | Self::Done => {}
+            Self::No | Self::Maybe { .. } | Self::Done => {}
         }
     }
 }

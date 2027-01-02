@@ -97,6 +97,8 @@ pub(crate) struct Picker {
     revision: u32,
     /// Where the finger came down.
     start: Option<TouchEvent>,
+    /// It has been too far from there for a tap, wherever it is now.
+    has_strayed: bool,
     /// Since the first frame after the last touch.
     since: Option<u64>,
 }
@@ -111,6 +113,7 @@ impl Picker {
             page: 0,
             revision: 0,
             start: None,
+            has_strayed: false,
             since: None,
         };
         let mut all = 0..picker.list.len();
@@ -218,9 +221,14 @@ impl Picker {
     /// unless it `is_late`: then it can only turn the page.
     pub(crate) fn follow(&mut self, touch: TouchEvent, is_late: bool) -> Picked {
         self.since = None;
+        if let Some(start) = self.start {
+            let (across, down) = (touch.x - start.x, touch.y - start.y);
+            self.has_strayed |= across.abs().max(down.abs()) > SLOP;
+        }
         match touch.phase {
             TouchPhase::Down => {
                 self.start = Some(touch);
+                self.has_strayed = false;
                 return Picked::Kept;
             }
             TouchPhase::Drag => return Picked::Kept,
@@ -237,7 +245,7 @@ impl Picker {
         if across.abs() >= SWIPE && across.abs() > down.abs() {
             return self.turn(across < 0.0);
         }
-        if is_late || across.abs().max(down.abs()) > SLOP {
+        if is_late || self.has_strayed {
             return Picked::Kept;
         }
         let [width, height] = self.size;
