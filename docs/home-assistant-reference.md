@@ -228,6 +228,20 @@ display's token, picture addresses, coordinates and what a tap does are left out
 option is off to start with: nothing is sent then, and these displays need the add-on.
 This doesn't affect wall panels in a browser.
 
+#### See and set up a panel
+
+An ESP32 panel is a device in Home Assistant, under **Settings → Devices & services → Terrazzo**:
+
+- **Screen** shows what is on its glass. Open it for a picture that follows the panel. The panel sends its
+  screen only while somebody looks.
+- **Page** says which page it is on, such as `1 of 5`.
+- **Dashboard**, **Card style**, **Cards**, **Size**, **Text size**, **Dark mode** and **Keep the
+  navigation bar** set it up. Automations can use them too.
+
+The panel has the same settings on its own screen, as the dashboard **Panel settings** at the end of
+its list. Which views it turns through, and cards hidden on it, are set in the Terrazzo app, under
+**Settings → Wall panels**, which also shows its screen live.
+
 ## Add a Remote Compose Lovelace card
 
 Setting Terrazzo up adds `/terrazzo-static/remote-compose-card.js` to

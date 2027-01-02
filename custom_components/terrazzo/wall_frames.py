@@ -35,6 +35,13 @@ class Glass:
         self.pixels = bytearray()
         self.number = 0
         self.finger = None
+        # The rows that are still to come of a screen that is being sent for the first time.
+        self.missing = set()
+
+    @property
+    def is_whole(self):
+        """Whether all of the screen is here."""
+        return bool(self.number) and not self.missing
 
     def take(self, body):
         """Takes a frame in, and returns its changed rows as [(first, count)]. Raises BadFrame or
@@ -60,11 +67,13 @@ class Glass:
         pixels = unpack(body[at:], rows * row)
         if not base:
             self.pixels = bytearray(height * row)
+            self.missing = set(range(height))
         taken = 0
         for first, rows in spans:
             size = rows * row
             self.pixels[first * row : first * row + size] = pixels[taken : taken + size]
             taken += size
+            self.missing.difference_update(range(first, first + rows))
         self.width, self.height, self.number = width, height, number
         self.finger = None if NOWHERE in (x, y) else (min(x, width - 1), min(y, height - 1))
         return spans

@@ -200,22 +200,48 @@
         "name": "Connected"
       }
     },
+    "camera": {
+      "screen": {
+        "name": "Screen"
+      }
+    },
+    "number": {
+      "scale": {
+        "name": "Size"
+      },
+      "font_scale": {
+        "name": "Text size"
+      }
+    },
     "select": {
       "dashboard": {
         "name": "Dashboard"
       },
       "style": {
         "name": "Card style"
+      },
+      "layout": {
+        "name": "Cards",
+        "state": {
+          "compact": "Compact",
+          "rich": "Rich"
+        }
       }
     },
     "sensor": {
       "view": {
         "name": "View"
+      },
+      "page": {
+        "name": "Page"
       }
     },
     "switch": {
       "keeps_bar": {
         "name": "Keep the navigation bar"
+      },
+      "dark": {
+        "name": "Dark mode"
       }
     }
   }

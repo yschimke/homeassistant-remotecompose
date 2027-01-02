@@ -184,6 +184,40 @@ test('an administrator chooses what a panel shows, and watches it', async () => 
     assert.equal((await (await post(frame({number: 9, rows: [[0, [1, 2, 3]]]}))).json()).watch, 0);
     assert.equal((await report()).watch, 0);
 
+    // Its device in Home Assistant: a picture on demand, for which the panel sends its screen.
+    const registry = await app.ask('config/entity_registry/list');
+    const entity = (key) => registry.find((one) => one.unique_id === `wall_panel_${id}_${key}`).entity_id;
+    const state = async (key) => (await (await fetch(`${base}/api/states/${entity(key)}`, {headers: auth})).json()).state;
+    const look = fetch(`${base}/api/camera_proxy/${entity('screen')}`, {headers: auth});
+    let watching = 0;
+    for (let tries = 0; !watching && tries < 50; tries++) {
+      watching = (await report()).watch;
+      if (!watching) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(watching > 0, 'the camera wants its screen');
+    await post(frame({number: 10, rows: [[0, [1, 2]]]}));
+    await post(frame({number: 11, over: 10, rows: [[2, [3]]]}));
+    const shot = await look;
+    assert.equal(shot.status, 200);
+    const seen = Buffer.from(await shot.arrayBuffer());
+    assert.deepEqual(size(seen.toString('base64')), [WIDTH, HEIGHT]);
+    // A panel that starts again counts its frames from 1, so a number can come back with another picture.
+    await post(frame({number: 11, rows: [[0, [4, 5, 6]]]}));
+    const next = await fetch(`${base}/api/camera_proxy/${entity('screen')}`, {headers: auth});
+    assert.notDeepEqual(Buffer.from(await next.arrayBuffer()), seen);
+
+    // Its settings are entities, and a dashboard of them that it can show.
+    const settings = `terrazzo-panel-settings.${id}`;
+    const all = (await (await fetch(`${wall}/dashboards?panel=${id}`, {headers: auth})).json()).dashboards;
+    assert.equal(all.at(-1).url_path, settings);
+    const made = await (await fetch(`${wall}/dashboards/${settings}`, {headers: auth})).json();
+    assert.deepEqual(made.views.map((one) => one.title), ['Panel settings', 'Card style']);
+    assert.equal((await fetch(`${wall}/dashboards/terrazzo-panel-settings.nobody`, {headers: auth})).status, 404);
+    await fetch(`${base}/api/services/number/set_value`,
+      {...json({entity_id: entity('scale'), value: 170}), headers: {...auth, 'Content-Type': 'application/json'}});
+    assert.equal((await report()).settings.scale, 1.7);
+    assert.equal(Number(await state('scale')), 170);
+
     await app.ask('terrazzo/wall_panels/update', {panel_id: id, settings: {pages: null, hidden: null, scale: null}});
     const back = await report();
     assert.deepEqual([back.settings.start, back.settings.scale], ['wall-panel', null]);
