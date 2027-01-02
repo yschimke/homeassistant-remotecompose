@@ -2624,7 +2624,7 @@ def _rich_card(config, cid, match):
             parts = _rich_parts(card) or []
             if part >= len(parts):
                 raise WallError(404, f"No screen {cid}")
-            placed = card.get(PLACED_VISIBILITY)
+            placed = _visibilities(card)  # What hides the whole grid or stack.
             card = {**parts[part], PLACED_VISIBILITY: placed} if placed else parts[part]
         if letter == "l":
             first, count = divmod(number, 100)

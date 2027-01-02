@@ -1704,6 +1704,17 @@ class RichTest(unittest.TestCase):
         self.assertIsNone(wall._rich_parts({'type': 'grid', 'cards': tiles}))
         self.assertIsNotNone(wall._rich_parts({'type': 'grid', 'cards': tiles[:1]}))
 
+    def test_what_hides_a_grid_hides_its_cards_where_they_are_packed(self):
+        shows = [{'condition': 'state', 'entity': 'input_boolean.show', 'state': 'on'}]
+        tiles = [{'type': 'tile', 'entity': f'light.{n}'} for n in 'ab']
+        for where in ({'visibility': shows}, {wall.PLACED_VISIBILITY: [shows]}):
+            config = {'views': [{'type': 'sections', 'sections': [{'cards': [{'type': 'grid', 'cards': tiles, **where}]}]}]}
+            (cid,) = self.screens(config)
+            self.assertIn('j1', cid)
+            card = wall.find_card(config, cid)
+            self.assertIsNone(wall.shown_card(card, lambda _: 'off'))
+            self.assertIsNotNone(wall.shown_card(card, lambda _: 'on'))
+
     def drawn(self, config, height=320, width=533, font_scale=4 / 3, **more):
         """Each screen of the first view, as its columns (after what goes across it) of what is in them."""
         config = {'views': [{'type': 'sections', 'sections': config}]}
