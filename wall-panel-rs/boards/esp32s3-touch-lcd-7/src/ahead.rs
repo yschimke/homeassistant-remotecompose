@@ -49,6 +49,22 @@ impl Spares {
         }
     }
 
+    /// After a frame was shown: if that turned away from a screen, its frame stays ready here.
+    pub(crate) fn keep_gone(&mut self, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
+        let [on, back] = &mut self.0;
+        panel.keep_gone(|forward| {
+            let spare = if forward { on } else { back };
+            if spare.is_none() {
+                *spare = Frame::new();
+            }
+            let Some(spare) = spare else {
+                return false;
+            };
+            board.exchange(spare);
+            true
+        });
+    }
+
     /// After a turn to a screen that is ready: has the board draw on the frame it is in.
     pub(crate) fn turned(&mut self, panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) -> bool {
         let Some(forward) = panel.take_turned() else {

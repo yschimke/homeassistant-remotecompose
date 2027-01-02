@@ -58,8 +58,8 @@ use terrazzo_wall_client::{
     Config, Event, Method, Request, Saver, SetUp, Step, Value, WallClient, known_style,
 };
 
-use ahead::Ahead;
 pub use ahead::Prepared;
+use ahead::{Ahead, Gone};
 #[cfg(feature = "bench")]
 pub use bench::Change;
 use cover::{Cover, Holds, Look, Patch, Scales};
@@ -232,6 +232,8 @@ pub struct WallPanel<C> {
     /// list, or one laid out for another scale.
     drawn_document: Option<u32>,
     shown_document: Option<u32>,
+    /// What was drawn last isn't on the glass yet.
+    is_unshown: bool,
     is_post_waiting: bool,
     /// The last request made only asks for what has changed.
     is_polling: bool,
@@ -255,6 +257,9 @@ pub struct WallPanel<C> {
     /// Counts what may have changed them, and says which of it each has taken in.
     news: u32,
     prepared: [Option<u32>; 2],
+    /// Which way a finger or a button turns now, and the values of the screen that is left.
+    going: Option<(bool, Vec<(String, Value)>)>,
+    gone: Option<Gone<C>>,
     turned: Option<bool>,
     since_turn: SinceTurn,
 }
@@ -309,6 +314,7 @@ impl<C: PanelColor> WallPanel<C> {
             cover: Cover::default(),
             drawn_document: None,
             shown_document: None,
+            is_unshown: false,
             is_post_waiting: false,
             is_polling: false,
             has_pictures: false,
@@ -321,6 +327,8 @@ impl<C: PanelColor> WallPanel<C> {
             ahead: [None, None],
             news: 0,
             prepared: [None; 2],
+            going: None,
+            gone: None,
             turned: None,
             since_turn: SinceTurn::Drawn,
         }
@@ -440,8 +448,12 @@ impl<C: PanelColor> WallPanel<C> {
 
     /// Goes to the next screen or the one before.
     pub fn page(&mut self, forward: bool) {
+        let values = self.client.here();
+        let values = values.map(|(name, value)| (name, value.clone())).collect();
+        self.going = Some((forward, values));
         self.client.page(forward);
         self.take_events();
+        self.going = None;
     }
 
     /// Goes to another dashboard. False when this user can't see it.
@@ -508,8 +520,7 @@ impl<C: PanelColor> WallPanel<C> {
         }
         self.picked_bar = Some(keeps_bar);
         // They are as high as they were to be.
-        self.ahead = [None, None];
-        self.prepared = [None; 2];
+        self.forget_ahead();
         self.client.set_keeps_bar(keeps_bar);
         self.take_events();
     }
@@ -527,8 +538,7 @@ impl<C: PanelColor> WallPanel<C> {
         self.overlay.keep_bar(keeps_bar);
         // The list may have another as the one in use, and these are as high as they were to be.
         self.close_picker();
-        self.ahead = [None, None];
-        self.prepared = [None; 2];
+        self.forget_ahead();
         self.is_stale = true;
         self.shown_document = None;
     }
@@ -921,6 +931,7 @@ impl<C: PanelColor> WallPanel<C> {
         fonts: &F,
         age: u8,
     ) -> Result<Frame, D::Error> {
+        self.gone_from_glass(false);
         self.marks.undo(target)?;
         self.client.set_time(time.monotonic_ms);
         if let Some(picker) = &mut self.picker
@@ -1003,6 +1014,7 @@ impl<C: PanelColor> WallPanel<C> {
                 if pictures.room_for_next(live).saturating_add(NEEDED) > (self.free)() {
                     self.ahead = [None, None];
                     self.prepared = [None; 2];
+                    self.gone = None;
                     self.left = None;
                     self.is_tight = true;
                 }
@@ -1058,6 +1070,7 @@ impl<C: PanelColor> WallPanel<C> {
             next = NextFrame::Now;
         }
         if is_drawn || is_turned {
+            self.is_unshown = true;
             self.drawn_document = Some(self.documents);
         }
         if is_drawn {
@@ -1198,6 +1211,8 @@ impl<C: PanelColor> WallPanel<C> {
     /// Whatever `next` fails with.
     pub fn swapped<D: DrawTarget<Color = C>>(&mut self, next: &mut D) -> Result<(), D::Error> {
         self.shown_document = self.drawn_document;
+        self.is_unshown = false;
+        self.gone_from_glass(true);
         self.marks.swapped(next)?;
         self.cover.swapped(next)
     }
@@ -1247,6 +1262,7 @@ impl<C: PanelColor> WallPanel<C> {
 
     /// Takes the document off the screen.
     fn clear(&mut self) {
+        self.gone = None;
         // A finger still down was on what goes.
         if matches!(self.hold, Hold::Maybe(..)) {
             self.hold = Hold::No;
@@ -1293,7 +1309,9 @@ impl<C: PanelColor> WallPanel<C> {
     fn show(&mut self, sha: &str, values: Vec<(String, Value)>) {
         // The old one goes first: there may not be room for both.
         let inside = self.take_left(sha);
+        let gone = self.turn_away(sha);
         self.clear();
+        self.gone = gone;
         self.is_tight = false;
         let size = self.document_size();
         let problem = if let Some((mut ready, new)) = self.take_ahead(sha, &values) {

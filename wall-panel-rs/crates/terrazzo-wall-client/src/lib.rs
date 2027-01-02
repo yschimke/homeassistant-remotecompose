@@ -902,6 +902,13 @@ impl WallClient {
         is_here.then_some((next.design.as_str(), values))
     }
 
+    /// The values of the screen that is shown.
+    pub fn here(&self) -> impl Iterator<Item = (String, &Value)> {
+        let values = self.screens.get(self.current);
+        let values = values.into_iter().flat_map(|screen| screen.values.iter());
+        values.map(|(name, value)| (document_name(name), value))
+    }
+
     /// Whether paging that way from the view's last screen, or its first, leaves what a tap led to.
     fn leads_back(&self, forward: bool) -> bool {
         let is_tab = |view: usize| !self.subviews.contains(&view);

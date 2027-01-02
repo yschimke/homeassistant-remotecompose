@@ -39,6 +39,15 @@ impl<C> Ahead<C> {
 /// A screen that was drawn ahead, with the values that are new to it.
 pub(crate) type Taken<C> = (Playing<C>, Vec<(String, Value)>);
 
+/// The screen that was turned away from, to be ready for turning back.
+pub(crate) struct Gone<C> {
+    /// Which way back is.
+    forward: bool,
+    ahead: Ahead<C>,
+    /// The frame it is in has left the glass.
+    is_off: bool,
+}
+
 /// Something that never stops goes on once it is shown.
 const MOVES: u8 = 8;
 
@@ -89,8 +98,7 @@ impl<C: PanelColor> WallPanel<C> {
         let (now_ms, free, is_touched) = (self.now_ms, self.free, self.is_touched);
         if free() < NEEDED && !self.is_tight {
             // They are made ready again, without pictures.
-            self.ahead = [None, None];
-            self.prepared = [None; 2];
+            self.forget_ahead();
             self.left = None;
             self.is_tight = true;
         }
@@ -213,13 +221,95 @@ impl<C: PanelColor> WallPanel<C> {
         self.turned.take()
     }
 
-    /// The screen for a design, if it was made ready, with what `values` has that is new to it.
-    pub(crate) fn take_ahead(&mut self, sha: &str, values: &[(String, Value)]) -> Option<Taken<C>> {
-        let side = self.ahead.iter().position(|ahead| {
+    /// Lets the host keep the screen that was turned away from, as the one that is ready that way: it has
+    /// its frame already. A host with two frames and targets for [`prepare`](Self::prepare) calls it
+    /// each time after [`swapped`](Self::swapped). `keep` is called if there is one to keep, with the
+    /// way back to it. It makes the frame that has left the glass the target for that way, and has the
+    /// panel draw on another one from now on. False if it can't.
+    pub fn keep_gone(&mut self, keep: impl FnOnce(bool) -> bool) {
+        let Some(gone) = self.gone.take_if(|gone| gone.is_off) else {
+            return;
+        };
+        let side = usize::from(gone.forward);
+        let places = self.ahead.get_mut(side).zip(self.prepared.get_mut(side));
+        if let Some((ahead, seen)) = places
+            && keep(gone.forward)
+        {
+            *ahead = Some(gone.ahead);
+            *seen = None;
+            // Nobody knows what the next frame has.
+            self.cover.forget_drawn();
+            self.since_turn = SinceTurn::Shown;
+        }
+    }
+
+    /// The frames have changed places, or the one to draw on is drawn on.
+    pub(crate) fn gone_from_glass(&mut self, is_swapped: bool) {
+        self.gone = self.gone.take().filter(|gone| !gone.is_off);
+        if is_swapped && let Some(gone) = &mut self.gone {
+            gone.is_off = true;
+        }
+    }
+
+    /// Nothing that isn't shown is of use any more.
+    pub(crate) fn forget_ahead(&mut self) {
+        self.ahead = [None, None];
+        self.prepared = [None; 2];
+        self.gone = None;
+    }
+
+    /// Takes the document on the glass away for a turn to this design, to keep it if that is possible.
+    pub(crate) fn turn_away(&mut self, sha: &str) -> Option<Gone<C>> {
+        let (forward, values) = self.going.take()?;
+        let is_whole = !self.is_stale
+            && !self.is_unshown
+            && self.since_turn != SinceTurn::Showing
+            && self.shown_document == Some(self.documents);
+        if !is_whole {
+            return None;
+        }
+        let back = !forward;
+        let ready = self.ready(sha);
+        // The one it takes the place of goes first, unless that is the one to show.
+        if ready != Some(usize::from(back))
+            && let Some(ahead) = self.ahead.get_mut(usize::from(back))
+        {
+            *ahead = None;
+        }
+        // Another document that is to be loaded takes some too.
+        let least = if ready.is_some() { NEEDED } else { SPARE };
+        if (self.free)() < least {
+            return None;
+        }
+        let playing = self.playing.take()?;
+        Some(Gone {
+            forward: back,
+            ahead: Ahead {
+                sha: playing.sha.clone(),
+                values,
+                playing: Some(playing),
+                // What was on top of it was taken out as it left the glass.
+                line: Some(String::new()),
+                cover: Cover::default(),
+                moves: MOVES,
+                has_pictures: !self.is_tight,
+            },
+            is_off: false,
+        })
+    }
+
+    /// On which side this design is ready.
+    fn ready(&self, sha: &str) -> Option<usize> {
+        self.ahead.iter().position(|ahead| {
             ahead.as_ref().is_some_and(|ahead| {
                 ahead.sha == sha && ahead.playing.is_some() && ahead.line.is_some()
             })
-        });
+        })
+    }
+
+    /// The screen for a design, if it was made ready, with what `values` has that is new to it.
+    pub(crate) fn take_ahead(&mut self, sha: &str, values: &[(String, Value)]) -> Option<Taken<C>> {
+        let side = self.ready(sha);
         let ahead = side.and_then(|side| self.ahead.get_mut(side)?.take());
         // What is beside this one is something else.
         self.prepared = [None; 2];

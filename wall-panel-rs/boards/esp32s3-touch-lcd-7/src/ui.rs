@@ -266,6 +266,9 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
                 Ok(()) => {
                     is_unshown = false;
                     let Ok(()) = panel.swapped(board.canvas().0);
+                    if !cfg!(feature = "draw-on-demand") {
+                        spares.keep_gone(&mut panel, &mut board);
+                    }
                     glass.taken();
                     watcher.is_new = true;
                     tapped.shown();
