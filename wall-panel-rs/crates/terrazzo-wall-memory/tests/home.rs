@@ -191,6 +191,29 @@ fn the_home_in_this_build_leaves_the_radio_what_it_needs() {
     assert!(designs > 0);
 }
 
+/// The tables of a page on the screen are the largest pieces that drawing keeps. It may have them in
+/// any order, and as many as it likes.
+#[test]
+fn drawing_leaves_the_radio_what_it_needs_and_half_of_it_spare() {
+    /// What the radio and the answers it brings took of the reserve on a panel, 32 s after a start.
+    const BUSIEST: usize = 18 * 1024;
+    let mut now = Internal {
+        free: HEAP - RADIO,
+        is_radio_up: true,
+    };
+    for size in [20_176, 12_840, 9_856, 4_096, 3_152, 1_792, 1_488, 560, 64]
+        .into_iter()
+        .cycle()
+        .take(900)
+    {
+        if !now.is_for_psram(Asker::Drawing, size) {
+            now.free -= size;
+        }
+    }
+    assert!(now.free >= RESERVE, "{} bytes left", now.free);
+    assert!(now.free - BUSIEST >= RESERVE / 2);
+}
+
 #[test]
 fn nothing_digs_into_the_reserve_when_psram_is_full() {
     let starting = Internal {

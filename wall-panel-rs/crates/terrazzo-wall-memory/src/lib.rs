@@ -6,8 +6,12 @@
 //! whichever core works on it, from the first moment on.
 #![no_std]
 
-/// What the radio needs at its busiest, about, on top of what it has when it's up.
-pub const RESERVE: usize = 32 * 1024;
+/// What drawing and the home leave to the radio, and to what runs beside it, on top of what they have
+/// when the radio is up. On a panel they have taken 18 KB of it at their busiest. Packets that wait
+/// are at most 14 KB of that: see `queues` in the board's `wifi.rs`. Drawing soon fills whatever is
+/// above this, but hardly gains from it: with 16 KB less, a frame took 1 to 2% longer at most in the
+/// simulator.
+pub const RESERVE: usize = 48 * 1024;
 /// More than any lock or queue of the radio's takes while it starts.
 const LARGE_AT_FIRST: usize = 8 * 1024;
 /// The same, once it's up.
