@@ -1715,6 +1715,21 @@ class RichTest(unittest.TestCase):
             self.assertIsNone(wall.shown_card(card, lambda _: 'off'))
             self.assertIsNotNone(wall.shown_card(card, lambda _: 'on'))
 
+    def test_the_rows_of_a_sized_graph_are_told_apart(self):
+        graph = {'type': 'history-graph', 'entities': ['sensor.a', 'sensor.b']}
+        sized = {'type': wall.SIZED_CARD, 'width': 262, 'height': 300, 'cards': [graph]}
+        for y, entity in ((30, 'sensor.a'), (120, 'sensor.a'), (200, 'sensor.b'), (299, 'sensor.b'), (320, None)):
+            with self.subTest(y):
+                self.assertEqual(entity, wall._entity_at(sized, 20, y, 262))
+
+    def test_sensors_in_a_grid_are_asked_about_like_any_others(self):
+        tiles = [{'type': 'tile', 'entity': 'sensor.damp'}, {'type': 'tile', 'entity': 'light.a'}]
+        config = {'views': [{'type': 'sections', 'sections': [{'cards': [{'type': 'grid', 'cards': tiles}]}]}]}
+        rich = wall.rich_cards(config, 'rich')
+        self.assertEqual({'sensor.damp'}, wall.charted_entities(config, rich))
+        (cid,) = self.screens(config, facts={'sensor.damp': 'percent'})
+        self.assertRegex(cid, r'j0k\dg')
+
     def drawn(self, config, height=320, width=533, font_scale=4 / 3, **more):
         """Each screen of the first view, as its columns (after what goes across it) of what is in them."""
         config = {'views': [{'type': 'sections', 'sections': config}]}

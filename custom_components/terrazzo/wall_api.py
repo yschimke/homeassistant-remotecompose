@@ -2238,10 +2238,11 @@ def charted_entities(config, rich):
     """The entities whose [entity_facts] decide how the [rich] cards of [config] are drawn."""
     out = set()
     for cid in rich:
-        card = find_card(config, cid)
-        entity = _text(card.get("entity"))
-        if card.get("type") == "tile" and entity and domain_of(entity) == "sensor":
-            out.add(entity)
+        found = find_card(config, cid)
+        for card in _rich_parts(found) or [found]:
+            entity = _text(card.get("entity"))
+            if card.get("type") == "tile" and entity and domain_of(entity) == "sensor":
+                out.add(entity)
     return out
 
 
@@ -3302,7 +3303,14 @@ def _entity_at(card, x, y, width, font_scale=1):
     larger = max(0, font_scale - 1)
     if kind == SIZED_CARD:
         entities = [entity for entity, _ in slot_entries(card) or []]
-        return entities[0] if len(entities) == 1 and y <= card["height"] + ROW_GAP / 2 else None
+        if not entities or y > card["height"] + ROW_GAP / 2:
+            return None
+        if len(entities) > 1 and card["cards"][0].get("type") == "history-graph":
+            # Its rows share the height it has.
+            top = GRAPH_FRAME + (CARD_TITLE + TITLE_GROWTH * larger if _text(card["cards"][0].get("title")) else 0)
+            row = max(1, card["height"] - top) / len(entities)
+            return entities[min(int(max(0, y - top) // row), len(entities) - 1)]
+        return entities[0] if len(entities) == 1 else None
     title = CARD_TITLE + TITLE_GROWTH * larger if _text(card.get("title")) else 0
     children = card.get("cards")
     children = [unwrap(c) for c in children if isinstance(c, dict)] if isinstance(children, list) else []
