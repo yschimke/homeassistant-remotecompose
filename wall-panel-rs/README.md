@@ -77,10 +77,15 @@ Nothing on the screen is there only for this, unless you pin the bar: cards have
 - A touch counts from where and when it began, also while a page is being drawn, which can take over a
   second. A tap meant for the page before does nothing, while a swipe still turns the page.
 - **A tap on nothing**, such as the space between cards or a card without an action, shows a bar for
-  5 seconds. It has the view's name, which screen this is of how many, and buttons for back (where there
-  is a way back), a pin, the card style, previous and next. Arrows at the sides show
+  5 seconds. It has buttons for back (where there is a way back), the dashboards, with the view's name and
+  which screen this is of how many, a pin, the card style, previous and next. Arrows at the sides show
   which swipes go anywhere, and outlines what can be tapped. The next touch hides it, and still does its
   own job. The bar's previous and next buttons leave it there.
+- **The bar's button with the view's name** and four small tiles opens a list of the dashboards that the
+  panel's user can see, with the one in use outlined. A tap on one goes to its first screen. The list is
+  asked for anew each time, so a new dashboard is there without a restart. It turns its pages and goes as
+  the list of styles does. It leaves out dashboards without saved cards, such as an Overview that Home
+  Assistant still makes by itself. With no other dashboard to go to, the name is no button.
 - **The bar's Style button** opens a list of the card styles, with [those that suit a
   panel](#which-look-to-use) first and the one in use outlined. A tap on one shows this screen in it,
   with the bar there for another try. The panel keeps it for its next start. The list turns its pages

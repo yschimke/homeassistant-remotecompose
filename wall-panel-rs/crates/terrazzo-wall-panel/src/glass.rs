@@ -7,7 +7,7 @@ use crate::overlay::BAR;
 pub(crate) struct Face {
     /// Counts the documents.
     pub(crate) document: u32,
-    /// The page of the list of styles, while that is open.
+    /// The page of the list of styles or dashboards, while one is open.
     pub(crate) picker: Option<usize>,
     pub(crate) has_bar: bool,
 }
