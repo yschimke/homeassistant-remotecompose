@@ -1,9 +1,10 @@
 package ee.schimke.terrazzo.dashboard
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,7 +15,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.CardTypes
@@ -69,6 +78,8 @@ fun rememberCardTap(
       is CardTap.Run -> if (onRun == null) return CardTapTarget.None else now.action.label()
       is CardTap.Show -> if (onShow == null) return CardTapTarget.None else "Show history"
     }
+  // Named for what it opens: the card's own text and buttons are read out as themselves.
+  val name = (tap as? CardTap.Show)?.let { "${it.details.title}: show history" } ?: label
   val interactions = remember { MutableInteractionSource() }
   val onTap = remember {
     {
@@ -80,22 +91,49 @@ fun rememberCardTap(
       Unit
     }
   }
-  return remember(card.type, label) {
+  return remember(card.type, label, name) {
     if (card.type in DRAWS_OWN_BUTTON)
       // Its drawing is a button already: a second one around it would be read out twice.
       CardTapTarget(Modifier.pointerInput(Unit) { detectTapGestures { onTap() } }, null)
-    else
-      CardTapTarget(
-        Modifier.clickable(
-          interactionSource = interactions,
-          indication = null,
-          onClickLabel = label,
-          onClick = onTap,
-        ),
-        interactions,
-      )
+    else CardTapTarget(Modifier.cardTap(name, label, interactions, onTap), interactions)
   }
 }
+
+/**
+ * `clickable` without its merging: that makes one button of everything inside, so a row's switch
+ * would be read out twice, once as the card.
+ */
+private fun Modifier.cardTap(
+  name: String,
+  label: String,
+  interactions: MutableInteractionSource,
+  onTap: () -> Unit,
+): Modifier = semantics {
+  contentDescription = name
+  onClick(label) {
+    onTap()
+    true
+  }
+}
+  .onKeyEvent { event ->
+    val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
+    if (enter && event.type == KeyEventType.KeyUp) onTap()
+    enter
+  }
+  .focusable(interactionSource = interactions)
+  .pointerInput(Unit) {
+    detectTapGestures(
+      onPress = { at ->
+        val press = PressInteraction.Press(at)
+        interactions.emit(press)
+        interactions.emit(
+          if (tryAwaitRelease()) PressInteraction.Release(press)
+          else PressInteraction.Cancel(press),
+        )
+      },
+      onTap = { onTap() },
+    )
+  }
 
 private fun HaAction.label(): String =
   when (this) {
