@@ -866,3 +866,169 @@ fn a_finger_is_held_from_when_it_came_down() {
     draw(&mut panel, &mut screen, 1600);
     assert!(posted(&mut panel).0.contains("/details/"));
 }
+
+/// Two cards on a host that can slide, the second ready beside the first.
+fn sliding() -> (WallPanel<Rgb565>, Frames) {
+    let tile = (&design("tile")[..], &values("tile")[..]);
+    let mut panel = panel(TILE, &[tile, tile, tile]);
+    panel.set_slides(true);
+    let mut frames = Frames::new();
+    frames.draw(&mut panel, 0);
+    frames.draw(&mut panel, 20);
+    assert!(frames.prepare(&mut panel, 40) > 0);
+    panel.shown(50);
+    (panel, frames)
+}
+
+fn slide(panel: &mut WallPanel<Rgb565>, ms: u64) -> Option<(bool, u32)> {
+    let slide = panel.slide(Time::at(ms))?;
+    assert_eq!(slide.rows, 56);
+    Some((slide.forward, slide.shift))
+}
+
+/// Has the screens settle from this time on. Where they were on the way.
+fn settle(panel: &mut WallPanel<Rgb565>, ms: u64) -> Vec<u32> {
+    let steps = (ms..).step_by(25).take(40);
+    steps
+        .map_while(|ms| slide(panel, ms))
+        .map(|(_, shift)| shift)
+        .collect()
+}
+
+#[test]
+fn a_ready_screen_follows_the_finger_and_turns_once_it_is_up() {
+    let (mut panel, mut frames) = sliding();
+    touch(&mut panel, TouchPhase::Down, 300.0, 20.0);
+    assert_eq!(slide(&mut panel, 100), None);
+    touch(&mut panel, TouchPhase::Drag, 295.0, 20.0);
+    assert_eq!(slide(&mut panel, 110), None);
+    for (x, shift) in [(290.0, 2), (200.0, 92), (240.0, 52), (150.0, 142)] {
+        touch(&mut panel, TouchPhase::Drag, x, 22.0);
+        assert_eq!(slide(&mut panel, 200), Some((true, shift)));
+    }
+    assert_eq!(panel.client().position(), (0, 3));
+    touch(&mut panel, TouchPhase::Up, 150.0, 22.0);
+    let steps = settle(&mut panel, 300);
+    assert!(steps.len() > 4 && steps.is_sorted(), "{steps:?}");
+    assert_eq!(steps[0], 142);
+    assert_eq!(panel.client().position(), (1, 3));
+    // What slid in is what is shown.
+    let beside = frames.spare.pixels.clone();
+    frames.draw(&mut panel, 1300);
+    assert!(frames.shown.pixels == beside);
+    assert!(!matches!(panel.step(), Step::Request(request) if request.method == Method::Post));
+}
+
+#[test]
+fn a_finger_that_comes_back_or_was_lost_turns_nothing() {
+    for (last, to) in [
+        (TouchPhase::Up, 250.0),
+        (TouchPhase::Up, 200.0),
+        (TouchPhase::Cancel, 150.0),
+    ] {
+        let (mut panel, _) = sliding();
+        for (phase, x) in [
+            (TouchPhase::Down, 300.0),
+            (TouchPhase::Drag, 150.0),
+            (TouchPhase::Drag, to),
+            (last, to),
+        ] {
+            touch(&mut panel, phase, x, 20.0);
+        }
+        let steps = settle(&mut panel, 100);
+        assert!(steps.iter().rev().is_sorted(), "{steps:?}");
+        // The host is told that it is over.
+        assert_eq!(steps.last(), Some(&0));
+        assert_eq!(panel.client().position(), (0, 3));
+        assert!(!matches!(panel.step(), Step::Request(request) if request.method == Method::Post));
+    }
+}
+
+#[test]
+fn a_finger_that_rests_lets_the_screen_go_back() {
+    let (mut panel, _) = sliding();
+    touch(&mut panel, TouchPhase::Down, 300.0, 20.0);
+    touch(&mut panel, TouchPhase::Drag, 100.0, 20.0);
+    assert_eq!(slide(&mut panel, 1000), Some((true, 192)));
+    assert_eq!(slide(&mut panel, 5900), Some((true, 192)));
+    assert_eq!(settle(&mut panel, 6000).last(), Some(&0));
+    touch(&mut panel, TouchPhase::Up, 100.0, 20.0);
+    assert_eq!(slide(&mut panel, 7000), None);
+    assert_eq!(panel.client().position(), (0, 3));
+}
+
+#[test]
+fn to_a_screen_that_isnt_ready_the_page_turns_at_once() {
+    let (mut panel, _) = sliding();
+    // Only the next one is.
+    touch(&mut panel, TouchPhase::Down, 100.0, 20.0);
+    touch(&mut panel, TouchPhase::Drag, 150.0, 20.0);
+    assert_eq!(slide(&mut panel, 100), None);
+    touch(&mut panel, TouchPhase::Drag, 161.0, 20.0);
+    assert_eq!(slide(&mut panel, 110), None);
+    assert_eq!(panel.client().position(), (2, 3));
+    touch(&mut panel, TouchPhase::Up, 161.0, 20.0);
+
+    // A finger that goes there after all moves nothing any more.
+    let (mut panel, _) = sliding();
+    touch(&mut panel, TouchPhase::Down, 200.0, 20.0);
+    touch(&mut panel, TouchPhase::Drag, 150.0, 20.0);
+    assert_eq!(slide(&mut panel, 100), Some((true, 42)));
+    touch(&mut panel, TouchPhase::Drag, 300.0, 20.0);
+    assert_eq!(slide(&mut panel, 110), Some((false, 0)));
+    touch(&mut panel, TouchPhase::Up, 300.0, 20.0);
+    settle(&mut panel, 120);
+    assert_eq!(panel.client().position(), (0, 3));
+}
+
+#[test]
+fn the_next_finger_doesnt_wait_for_the_screens() {
+    let (mut panel, mut frames) = sliding();
+    for phase in [TouchPhase::Down, TouchPhase::Drag, TouchPhase::Up] {
+        let x = if phase == TouchPhase::Down {
+            300.0
+        } else {
+            100.0
+        };
+        touch_at(&mut panel, phase, x, Some(100));
+    }
+    assert!(slide(&mut panel, 110).is_some());
+    // It aims at what has moved there, which isn't what it sees as the glass has it.
+    tap_at(&mut panel, Some(150));
+    assert_eq!(panel.client().position(), (1, 3));
+    assert_eq!(slide(&mut panel, 160), None);
+    frames.draw(&mut panel, 170);
+    assert!(!matches!(panel.step(), Step::Request(request) if request.method == Method::Post));
+}
+
+#[test]
+fn the_bar_stays_while_the_screens_move() {
+    let tile = (&design("tile")[..], &values("tile")[..]);
+    let size = Size::new(400, 200);
+    let config = Config {
+        keeps_bar: true,
+        ..config(size)
+    };
+    let mut panel = scaled_by(config, &[tile, tile]);
+    panel.say("No Wi-Fi");
+    panel.set_slides(true);
+    let [mut shown, mut spare] = [(); 2].map(|()| Screen::new(400, 200));
+    draw(&mut panel, &mut shown, 0);
+    let fonts = PanelFonts::new(MonoFonts);
+    while panel.prepare(true, Time::at(10), &mut spare, &fonts) == Ok(Prepared::Some) {}
+    touch(&mut panel, TouchPhase::Down, 300.0, 100.0);
+    touch(&mut panel, TouchPhase::Drag, 200.0, 100.0);
+    let slide = panel.slide(Time::at(20)).unwrap();
+    assert!(slide.rows > 100 && slide.rows < 200, "{slide:?}");
+
+    // The screen that came in is on the glass as the bar is drawn in it: nothing else is.
+    touch(&mut panel, TouchPhase::Up, 200.0, 100.0);
+    assert!(panel.slide(Time::at(30)).is_some());
+    assert_eq!(panel.slide(Time::at(1000)), None);
+    assert_eq!(panel.take_turned(), Some(true));
+    assert_eq!(panel.client().position(), (1, 2));
+    draw(&mut panel, &mut spare, 1010);
+    let above = (slide.rows * 400) as usize;
+    assert!(spare.painted() > 0);
+    assert!(spare.painted.iter().take(above).all(|painted| !painted));
+}

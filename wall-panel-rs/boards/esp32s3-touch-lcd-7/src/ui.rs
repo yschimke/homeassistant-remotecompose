@@ -2,7 +2,7 @@
 use alloc::string::String;
 use allocator_api2::vec::Vec;
 use embassy_futures::select::{Either, select};
-use embassy_time::{Duration, Instant, with_timeout};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use embedded_graphics::draw_target::DrawTarget as _;
 use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::{Rgb565, RgbColor as _};
@@ -119,6 +119,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     let mut fonts = PanelFonts::for_scale(MonoFonts, scales[0], scales[1]);
     panel.set_clock(|| Instant::now().as_millis());
     panel.set_free(memory::free_psram);
+    panel.set_slides(true);
     let mut saver = Saver::new(WHERE);
     if let Some(Pages { text, designs }) = kept {
         let is_shown = memory::home(|| panel.restore(&mut saver, &text, &designs));
@@ -131,6 +132,10 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
     let mut ask_at = Instant::now();
     let mut is_unshown = false;
     let mut spares = Spares::default();
+    let mut slid = None;
+    // Since when, and how many places there were.
+    let mut slide_began = Instant::now();
+    let mut places = 0_u32;
     let mut still_since = Instant::now();
     let mut is_down = false;
     let mut pressed_at = None;
@@ -197,6 +202,29 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         if scales != panel.scales() {
             scales = panel.scales();
             fonts = PanelFonts::for_scale(MonoFonts, scales[0], scales[1]);
+        }
+
+        // While two screens are side by side, both frames stay as they are, and so does all else.
+        let slide = panel.slide(board.time());
+        if let Some(slide) = slide {
+            if slid != Some(slide) {
+                // Until the next refresh.
+                spares.slide(slide, &mut board);
+                if slid.replace(slide).is_none() {
+                    slide_began = Instant::now();
+                    places = 0;
+                }
+                places = places.saturating_add(1);
+            }
+            still_since = Instant::now();
+            glitches.worked();
+            Timer::after(PAUSE).await;
+            glitches.rested();
+            continue;
+        }
+        if slid.take().is_some() {
+            let ms = slide_began.elapsed().as_millis();
+            log!("swipe: {places} places in {ms} ms");
         }
 
         let is_turned = spares.turned(&mut panel, &mut board);
