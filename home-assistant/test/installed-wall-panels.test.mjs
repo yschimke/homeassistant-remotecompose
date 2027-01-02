@@ -186,6 +186,9 @@ test('an administrator chooses what a panel shows, and watches it', async () => 
 
     // Its device in Home Assistant: a picture on demand, for which the panel sends its screen.
     const registry = await app.ask('config/entity_registry/list');
+    const devices = await app.ask('config/device_registry/list');
+    assert.equal(devices.find((one) => one.identifiers.some(([, own]) => own === id)).configuration_url,
+      `homeassistant://terrazzo?wall_panel=${id}`);
     const entity = (key) => registry.find((one) => one.unique_id === `wall_panel_${id}_${key}`).entity_id;
     const state = async (key) => (await (await fetch(`${base}/api/states/${entity(key)}`, {headers: auth})).json()).state;
     const look = fetch(`${base}/api/camera_proxy/${entity('screen')}`, {headers: auth});

@@ -239,8 +239,11 @@ An ESP32 panel is a device in Home Assistant, under **Settings → Devices & ser
   navigation bar** set it up. Automations can use them too.
 
 The panel has the same settings on its own screen, as the dashboard **Panel settings** at the end of
-its list. Which views it turns through, and cards hidden on it, are set in the Terrazzo app, under
-**Settings → Wall panels**, which also shows its screen live.
+its list.
+
+Which views it turns through, and cards hidden on it, are set on Terrazzo's **Wall panels** page, which
+also shows its screen live. Choose **Visit** on the panel's device page, or open `/terrazzo?wall_panel`.
+The Terrazzo app has the same page under **Settings → Wall panels**. It takes an administrator.
 
 ## Add a Remote Compose Lovelace card
 

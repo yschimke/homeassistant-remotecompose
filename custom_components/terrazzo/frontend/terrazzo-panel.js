@@ -126,6 +126,9 @@ export class TerrazzoPanel extends HTMLElement {
       },
       // The page opened from the **Drafts** sidebar item: the drafts inbox, not a dashboard.
       isDrafts: () => new URLSearchParams(location.search).has('drafts'),
+      // Opened from a wall panel's device page (`?wall_panel=<id>`): what that one shows and is set to,
+      // or the first one's without an id. Null for a dashboard.
+      getWallPanel: () => new URLSearchParams(location.search).get('wall_panel'),
       isPinnedDashboard: () => {
         const query = new URLSearchParams(location.search);
         if (query.has('dashboard')) return false;
