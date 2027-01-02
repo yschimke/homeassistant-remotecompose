@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.rc.CardDetails
 import ee.schimke.ha.rc.HaActionDispatcher
 import ee.schimke.ha.rc.HighRiskActions
 import ee.schimke.ha.rc.LocalRelativeTimeTick
@@ -86,6 +87,8 @@ internal fun ChatCardHost(
   LaunchedEffect(setPoints, states) { setPoints.observe(states) }
   val snapshot = rememberLiveCameraFrames(setPoints.applyTo(states), cameras)
   var moreInfo by rememberSaveable { mutableStateOf<String?>(null) }
+  var details by
+    rememberSaveable(stateSaver = CardDetailsSaver) { mutableStateOf<CardDetails?>(null) }
   // A lock or an alarm panel is shown but never switched from a chat card, as Terrazzo's MCP
   // tools refuse them (`mcp.READ_ONLY_DOMAINS`): the agent chose the card, so the person opens
   // the dashboard or the entity sheet to change one.
@@ -105,7 +108,13 @@ internal fun ChatCardHost(
     )
   // Cards showing a relative time ("3 h ago") move on with this tick, as on the dashboard: the
   // chat sits beside the dashboard's screen, outside its providers.
-  CompositionLocalProvider(LocalRelativeTimeTick provides rememberRelativeTimeTick()) {
+  CompositionLocalProvider(
+    LocalRelativeTimeTick provides rememberRelativeTimeTick(),
+    LocalCardDetails provides
+      { shown ->
+        shown.series.singleOrNull()?.let { moreInfo = it.entityId } ?: run { details = shown }
+      },
+  ) {
     Box(modifier) {
       ChatControlCard(session, config, snapshot, dispatcher)
       // The badge marks controls that won't fire: a card that only shows (a sensor, a camera) has
@@ -119,6 +128,16 @@ internal fun ChatCardHost(
         )
       }
     }
+  }
+  details?.let {
+    CardDetailsSheet(
+      details = it,
+      snapshot = snapshot,
+      loadHistory = session::fetchHistory,
+      onEntity = { id -> moreInfo = id },
+      onOpenHistory = null,
+      onDismiss = { details = null },
+    )
   }
   moreInfo?.let { entityId ->
     EntityMoreInfoSheet(

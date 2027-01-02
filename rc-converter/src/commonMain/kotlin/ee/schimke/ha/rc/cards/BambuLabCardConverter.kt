@@ -789,6 +789,27 @@ private val PrinterSignals =
 private fun amsTrayEntityIds(prefix: String, amsIndex: Int): Set<String> =
   (1..4).map { "sensor.${prefix}_ams_${amsIndex}_tray_$it" }.toSet()
 
+/**
+ * The entities a Bambu Lab card's details show: what is on its trays for an AMS or a spool, else
+ * how the print goes and how hot the printer is. Those [snapshot] has; empty for any other card.
+ */
+internal fun bambuSeriesIds(card: CardConfig, snapshot: HaSnapshot): List<String> {
+  if (card.type !in BambuCardTypes) return emptyList()
+  val printer = resolveBambuPrinter(card, snapshot)
+  val prefix = printer.prefix ?: return emptyList()
+  val trays = amsTrayEntityIds(prefix, printer.amsIndex).toList()
+  val ids =
+    when (card.type) {
+      "custom:ha-bambulab-ams-card" -> trays
+      "custom:ha-bambulab-spool-card" -> printer.spoolEntities.sorted().ifEmpty { trays }
+      else ->
+        listOf("print_status", "print_progress", "nozzle_temperature", "bed_temperature").map {
+          "sensor.${prefix}_$it"
+        }
+    }
+  return ids.filter { it in snapshot.states }
+}
+
 /** Sensors [buildPrintStatusData] reads for the print-status card. */
 private fun printStatusEntityIds(prefix: String): Set<String> = buildSet {
   add("sensor.${prefix}_print_progress")

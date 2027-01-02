@@ -60,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -95,6 +96,7 @@ import ee.schimke.ha.model.primitiveOrNull
 import ee.schimke.ha.model.withCardData
 import ee.schimke.ha.rc.CachedCardPreview
 import ee.schimke.ha.rc.CardDesignTemplates
+import ee.schimke.ha.rc.CardDetails
 import ee.schimke.ha.rc.CardRebuilds
 import ee.schimke.ha.rc.CardWidthClass
 import ee.schimke.ha.rc.HarcTraceSections
@@ -369,6 +371,9 @@ fun DashboardViewScreen(
   // The card a widget tap asked to show, until the list has opened its section and scrolled to it.
   var pendingCard by remember(urlPath) { mutableStateOf<CardTarget?>(null) }
   var moreInfoEntity by remember(urlPath) { mutableStateOf<String?>(null) }
+  // A card with several entities, whose details show them together.
+  var cardDetails by
+    rememberSaveable(urlPath, stateSaver = CardDetailsSaver) { mutableStateOf<CardDetails?>(null) }
   val navigate: (String) -> Unit = navigate@{ path ->
     val dashboard = (latestState.value as? DashboardState.Ready)?.dashboard
     val target = LovelacePath.parse(path)
@@ -447,6 +452,15 @@ fun DashboardViewScreen(
 
   CompositionLocalProvider(
     LocalHaActionDispatcher provides actionDispatcher,
+    LocalCardDetails provides
+      remember(onDetails) {
+        { details ->
+          details.series.singleOrNull()?.let {
+            moreInfoEntity = it.entityId
+            onDetails(it.entityId)
+          } ?: run { cardDetails = details }
+        }
+      },
     ee.schimke.ha.rc.LocalHaInputEditing provides (!readOnly && session !is DemoHaSession),
     LocalCardCaptureEpoch provides demoEpoch,
     LocalCustomCardOffers provides true,
@@ -516,6 +530,22 @@ fun DashboardViewScreen(
     }
   }
 
+  cardDetails?.let { details ->
+    val historyUrl = resolveAgainstBase(session.baseUrl, details.historyPath)
+    CardDetailsSheet(
+      details = details,
+      snapshot = reported?.let(setPoints::applyTo) ?: HaSnapshot(),
+      loadHistory = session::fetchHistory,
+      onEntity = {
+        moreInfoEntity = it
+        onDetails(it)
+      },
+      onOpenHistory = historyUrl?.let { url -> { openInBrowser(context, url) } },
+      onDismiss = { cardDetails = null },
+    )
+  }
+
+  // Over the card's details when it was opened from them, and back to them when it closes.
   moreInfoEntity?.let { entityId ->
     val historyUrl = resolveAgainstBase(session.baseUrl, "/history?entity_id=$entityId")
     val ready = state as? DashboardState.Ready
@@ -1935,6 +1965,12 @@ internal fun ChatControlCard(
 }
 
 /**
+ * Opens a card's details, for the taps its drawing doesn't take ([rememberCardTap]). Null where a
+ * card is only shown (a preview, its own history), and then those taps do nothing.
+ */
+internal val LocalCardDetails = staticCompositionLocalOf<((CardDetails) -> Unit)?> { null }
+
+/**
  * One card. A custom card no converter draws shows the design of it this home made, once the person
  * approved it ([CustomCard]); a custom card inside a stack is drawn with its stack, so it doesn't.
  */
@@ -1976,16 +2012,32 @@ private fun CardSlot(
     offers = LocalCustomCardOffers.current,
     modifier = modifier,
     draw = { design ->
+      val tap = cardSlotTap(card, snapshot)
       Box(
         Modifier.fillMaxWidth()
           .semantics(mergeDescendants = true) { contentDescription = "dashboard-card:${card.type}" }
-          .longPressBeforeChild { onLongPress(card) },
+          .longPressBeforeChild { onLongPress(card) }
+          .then(tap.modifier),
       ) {
         AdaptedCard(design, snapshot, bitmapLoader, plain)
+        with(tap) { Ripple() }
       }
     },
     sample = { AdaptedCardSample(it, snapshot, bitmapLoader) },
     plain = plain,
+  )
+}
+
+/** What a tap on [card] does where its drawing has nothing to press. */
+@Composable
+private fun cardSlotTap(card: CardConfig, snapshot: HaSnapshot): CardTapTarget {
+  val showDetails = LocalCardDetails.current
+  val dispatcher = LocalHaActionDispatcher.current
+  return rememberCardTap(
+    card,
+    snapshot,
+    onRun = if (showDetails == null) null else dispatcher::dispatch,
+    onShow = showDetails,
   )
 }
 
@@ -2141,6 +2193,7 @@ private fun ConvertedCardSlot(
           ?.let { NamedDesigns.misses.value[it] ?: "it has no entry for this card" },
       designs = { SessionCaptures.designs(namedDesign, cardDesigns) },
     )
+  val tap = cardSlotTap(card, snapshot)
   Box(
     modifier =
       modifier
@@ -2153,6 +2206,8 @@ private fun ConvertedCardSlot(
         // fires even though the player's pointer-input consumes
         // events on the Main pass for in-document click regions.
         .longPressBeforeChild { onLongPress(card) }
+        // What the card's drawing has nothing to press for.
+        .then(tap.modifier)
         .let {
           if (debugBorders) {
             it.border(1.dp, androidx.compose.ui.graphics.Color(0xFFD32F2F))
@@ -2185,6 +2240,7 @@ private fun ConvertedCardSlot(
         }
       }
     }
+    with(tap) { Ripple() }
     if (flashSignature != null) {
       CardChangeFlash(flashSignature)
     }

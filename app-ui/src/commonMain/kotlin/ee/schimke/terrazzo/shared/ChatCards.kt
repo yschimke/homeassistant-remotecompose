@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import ee.schimke.ha.model.CardConfig
 import ee.schimke.ha.model.HaSnapshot
+import ee.schimke.ha.rc.CardDetails
 import ee.schimke.ha.rc.HighRiskActions
 import ee.schimke.ha.rc.components.HaAction
 import kotlin.coroutines.cancellation.CancellationException
@@ -129,6 +130,9 @@ internal class ChatCards(
   /** Why the last tap failed. */
   var problem by mutableStateOf<String?>(null)
 
+  /** The card whose details are open: one of several entities, shown together. */
+  var details by mutableStateOf<CardDetails?>(null)
+
   /** The home's states now, which taps are checked against. */
   fun snapshotNow(): HaSnapshot = snapshot()
 
@@ -183,6 +187,16 @@ internal class ChatCards(
   /** The confirmation a high-risk tap waits on, while one does. */
   @Composable
   fun Prompts() {
+    details?.let { shown ->
+      CardDetailsDialog(
+        shown,
+        snapshot(),
+        remember(connection) { connection.client.historyLoader() },
+        onEntity = ::moreInfo,
+        onOpenInHomeAssistant = { run(cardActionPayload(HaAction.Navigate(shown.historyPath))) },
+        onDismiss = { details = null },
+      )
+    }
     problem?.let {
       AlertDialog(
         onDismissRequest = { problem = null },
@@ -247,6 +261,7 @@ internal fun chatCardRenderer(
         cardStyle,
         dark,
         onMoreInfo = cards::moreInfo,
+        onDetails = { cards.details = it },
         onAction = cards::tap,
         onToggle = { cards.tap(togglePayload(it)) },
         onService = { domain, service, data ->

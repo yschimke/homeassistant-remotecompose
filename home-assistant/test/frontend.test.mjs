@@ -674,3 +674,75 @@ test('a thermostat\'s + moves its dial on the tap and adds up, before Home Assis
     await browser.close();
   }
 });
+
+test('a press where the drawing has nothing to press opens what the card shows', async () => {
+  const dial = readFileSync(`${root}home-assistant/test/thermostat-controls-round.rc`);
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 400, height: 400 }, deviceScaleFactor: 1 });
+    await page.route('https://ha.test/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('.js')) {
+        const name = path.split('/').pop();
+        const file = name === 'ha-card.js' ? `${root}embed/ha-card.js` : name === 'rc-player.js' ? playerPath : `${frontend}${name}`;
+        return route.fulfill({ contentType: 'text/javascript', body: readFileSync(file) });
+      }
+      if (path.endsWith('.rc')) return route.fulfill({ body: dial, contentType: 'application/octet-stream' });
+      return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta charset="utf-8">
+        <style>body{margin:0}remote-compose-card{display:block;width:280px}</style>
+        <script type="module" src="/terrazzo-static/remote-compose-card.js"></script>` });
+    });
+    await page.goto('https://ha.test/lovelace/0');
+    await page.evaluate(async () => {
+      await customElements.whenDefined('remote-compose-card');
+      window.calls = [];
+      window.moreInfo = [];
+      window.card = document.createElement('remote-compose-card');
+      card.setConfig({ type: 'custom:remote-compose-card', template_url: '/local/dial.rc',
+        card: { type: 'thermostat', entity: 'climate.study' } });
+      card.hass = {
+        states: {
+          'climate.study': { state: 'heat', attributes: { temperature: 20, current_temperature: 19, min_temp: 5, max_temp: 35 } },
+          'sensor.boiler': { state: 'Idle', attributes: {} },
+        },
+        themes: { darkMode: false }, user: { id: 'user' }, callService: async (...args) => calls.push(args),
+      };
+      card.addEventListener('hass-more-info', (e) => moreInfo.push(e.detail.entityId));
+      document.body.append(card);
+    });
+    await page.waitForFunction(() => card.dataset.status === 'live' && card.player);
+    await page.waitForTimeout(500);
+    const height = await page.evaluate(() => card.canvas.clientHeight);
+    const canvas = page.locator('remote-compose-card canvas');
+    const face = { x: 140, y: height * 0.45 };
+    const opened = () => page.evaluate(() => moreInfo);
+    await canvas.click({ position: { x: 280 * 0.655, y: height * 0.79 } });
+    await page.waitForFunction(() => calls.length === 1);
+    assert.deepEqual(await opened(), [], 'its + is only a +');
+    await canvas.click({ position: face });
+    await page.waitForFunction(() => moreInfo.length === 1);
+    assert.deepEqual(await opened(), ['climate.study']);
+    await canvas.click({ position: face, delay: 700 });
+    await page.waitForTimeout(50);
+    assert.equal((await opened()).length, 2, 'a long press opens it once');
+    await page.evaluate(() => card.setAttribute('read-only', ''));
+    await canvas.click({ position: face });
+    await page.waitForTimeout(50);
+    assert.equal((await opened()).length, 2, 'a read-only card opens nothing');
+    await page.evaluate(() => card.removeAttribute('read-only'));
+    const miss = async (config) => {
+      await page.evaluate((c) => card.tapMissed(c), config);
+      await page.waitForTimeout(20);
+    };
+    await miss({ type: 'thermostat', entity: 'climate.study', tap_action: { action: 'none' } });
+    await miss({ type: 'entities', entities: ['climate.study', 'sensor.boiler'] });
+    assert.equal((await opened()).length, 2);
+    await miss({ type: 'markdown', content: "{{ states('sensor.boiler') }} {{ 'not.there' }}" });
+    assert.equal((await opened()).at(-1), 'sensor.boiler');
+    await miss({ type: 'history-graph', entities: ['climate.study', { entity: 'sensor.boiler' }] });
+    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search,
+      '/history?entity_id=climate.study,sensor.boiler', 'both on one page');
+  } finally {
+    await browser.close();
+  }
+});

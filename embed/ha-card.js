@@ -3153,6 +3153,15 @@ export class HaCardElement extends BaseElement {
         }
       }
     }
+    // A press on a part of the drawing with nothing to press, which the host may answer.
+    const press = doc.onClick?.bind(doc);
+    if (press) {
+      doc.onClick = (...at) => {
+        const taken = press(...at);
+        if (!taken) this.tapMissed?.(card);
+        return taken;
+      };
+    }
     doc.addActionCallback({
       onAction: (name, value) => {
         if (name === HA_ACTION_NAME) this.tap(resolveTap(card, value, this.states, this.hostValues));
