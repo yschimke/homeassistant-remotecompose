@@ -195,6 +195,16 @@ fn ms(micros: u32) -> impl core::fmt::Display {
     core::fmt::from_fn(move |f| write!(f, "{}.{}", tenths / 10, tenths % 10))
 }
 
+/// Shows the frame that was drawn.
+pub(crate) fn show(panel: &mut WallPanel<Rgb565>, board: &mut Lcd7) {
+    match board.flush() {
+        Ok(()) => {
+            let Ok(()) = panel.swapped(board.canvas().0);
+        }
+        Err(error) => log!("screen: {error}"),
+    }
+}
+
 /// Draws a frame over one of this age and shows it. When the next one is wanted.
 fn draw(
     panel: &mut WallPanel<Rgb565>,
@@ -213,9 +223,7 @@ fn draw(
     if frame.is_drawn {
         samples.take(took);
         let begun = Instant::now();
-        if let Err(error) = board.flush() {
-            log!("screen: {error}");
-        }
+        show(panel, board);
         samples.shown.push(micros(begun.elapsed()));
     }
     frame.next
@@ -267,9 +275,7 @@ fn count(
             into.into_iter()
                 .zip(found)
                 .for_each(|(into, found)| into.push(found));
-            if let Err(error) = board.flush() {
-                log!("screen: {error}");
-            }
+            show(panel, board);
         }
         let mut unused = Samples::default();
         for _ in 0..FRAMES {

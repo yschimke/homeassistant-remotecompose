@@ -326,14 +326,14 @@ fn two_buffers_that_swap_show_the_same_as_one() {
         step(&mut one);
         draw(&mut one, &mut screen, ms);
         step(&mut panel);
-        let Ok(frame) = panel.draw(
-            Time::at(ms),
-            &mut buffers[1],
-            &PanelFonts::new(MonoFonts),
-            2,
-        );
-        assert!(frame.is_drawn);
-        buffers.swap(0, 1);
+        let (time, fonts) = (Time::at(ms), PanelFonts::new(MonoFonts));
+        let Ok(is_new) = panel.mark(time, &mut buffers[0], &fonts);
+        let Ok(frame) = panel.draw(time, &mut buffers[1], &fonts, 2);
+        assert!(is_new != frame.is_drawn, "one of them at {ms} ms");
+        if frame.is_drawn {
+            buffers.swap(0, 1);
+            let Ok(()) = panel.swapped(&mut buffers[1]);
+        }
         assert!(buffers[0].pixels == screen.pixels, "at {ms} ms");
     }
 }

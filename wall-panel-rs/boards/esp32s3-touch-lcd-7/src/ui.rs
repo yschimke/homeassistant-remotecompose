@@ -172,7 +172,7 @@ pub(crate) async fn run(parts: Parts, config: Config, last_run: String, kept: Op
         }
         // It takes up to a refresh for it to reach the glass from there.
         let time = board.time();
-        let Ok(is_marked) = memory::home(|| panel.mark(time, board.shown()));
+        let Ok(is_marked) = memory::home(|| panel.mark(time, board.shown(), &fonts));
         if is_marked {
             watcher.is_new = true;
             glitches.marked();

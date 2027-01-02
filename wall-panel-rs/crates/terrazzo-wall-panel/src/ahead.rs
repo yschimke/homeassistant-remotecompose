@@ -6,10 +6,11 @@ use alloc::vec::Vec;
 use rc_player::{Fonts, NextFrame, PanelColor, ReadPixels, Time};
 use terrazzo_wall_client::Value;
 
-use crate::drawn::{Stop, Stopping};
+use crate::cover::{Cover, Holds};
+use crate::drawn::{Drawn, Stop, Stopping};
 use crate::overlay::BAR;
 use crate::pictures::Step as Decoding;
-use crate::{NEEDED, Playing, SPARE, SinceTurn, WallPanel, draw_line, note};
+use crate::{NEEDED, Playing, SPARE, SinceTurn, WallPanel, line_patch, note};
 
 /// A screen that isn't shown yet.
 pub(crate) struct Ahead<C> {
@@ -20,6 +21,8 @@ pub(crate) struct Ahead<C> {
     pub(crate) playing: Option<Playing<C>>,
     /// The status line it was drawn with. `None` until it has been drawn.
     pub(crate) line: Option<String>,
+    /// That line, in the frame it is drawn in.
+    pub(crate) cover: Cover<C>,
     /// How many more frames it may have for what moves on it to be still.
     pub(crate) moves: u8,
     /// There may be one to decode yet.
@@ -94,7 +97,7 @@ impl<C: PanelColor> WallPanel<C> {
         let news = self.news;
         let scales = [self.scale, self.font_scale];
         let line = self.status().to_string();
-        let size = self.document_size();
+        let (size, screen) = (self.document_size(), self.size);
         // One that stays is drawn once it is shown.
         let bar = if self.client.keeps_bar() { BAR } else { 0.0 };
         let Some((ahead, seen)) = self.ahead.get_mut(side).zip(self.prepared.get_mut(side)) else {
@@ -129,6 +132,7 @@ impl<C: PanelColor> WallPanel<C> {
                 values,
                 playing: playing.ok(),
                 line: None,
+                cover: Cover::default(),
                 moves: MOVES,
                 has_pictures: !self.is_tight,
             });
@@ -140,14 +144,16 @@ impl<C: PanelColor> WallPanel<C> {
         }
         let is_same = same.is_drawn(&line);
         if let Some(playing) = same.playing.as_mut().filter(|_| !is_same) {
-            // The line isn't the document's, so another one takes all of the screen again.
-            let age = u8::from(same.line.is_some());
-            if same.line.as_ref() != Some(&line) {
+            let (age, holds) = if same.line.is_some() {
+                (1, Holds::Own)
+            } else {
                 playing.live.redraw();
-            }
+                (0, Holds::Nothing)
+            };
             playing.slots.push(&mut playing.live, new.clone());
+            let mut drawn = Drawn::new(target, &mut same.cover, holds);
             let mut stopping = Stopping {
-                on: target,
+                on: &mut drawn,
                 stops: is_touched,
             };
             let next = match playing.live.step_blending(time, &mut stopping, fonts, age) {
@@ -164,7 +170,9 @@ impl<C: PanelColor> WallPanel<C> {
                 NextFrame::Now => same.moves.saturating_sub(1),
                 _ => 0,
             };
-            draw_line(&line, scales, bar, target, fonts)?;
+            let wanted = line_patch(&line, scales, bar, screen, fonts);
+            let (wanted, how) = (wanted.into_iter().collect(), (scales, false));
+            (same.cover).paint_drawn(wanted, size.height, how, target, fonts)?;
             same.line = Some(line);
         }
         if is_same
@@ -207,7 +215,6 @@ impl<C: PanelColor> WallPanel<C> {
 
     /// The screen for a design, if it was made ready, with what `values` has that is new to it.
     pub(crate) fn take_ahead(&mut self, sha: &str, values: &[(String, Value)]) -> Option<Taken<C>> {
-        let line = self.status().to_string();
         let side = self.ahead.iter().position(|ahead| {
             ahead.as_ref().is_some_and(|ahead| {
                 ahead.sha == sha && ahead.playing.is_some() && ahead.line.is_some()
@@ -223,7 +230,8 @@ impl<C: PanelColor> WallPanel<C> {
         );
         self.turned = side.map(|side| side == 1);
         self.since_turn = SinceTurn::Showing;
-        self.is_stale = ahead.line != Some(line);
+        self.is_stale = false;
+        self.cover.drawn = ahead.cover.drawn;
         Some((ahead.playing?, new))
     }
 }

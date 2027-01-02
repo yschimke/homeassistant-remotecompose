@@ -26,6 +26,7 @@ extern crate alloc;
 mod ahead;
 #[cfg(feature = "bench")]
 mod bench;
+mod cover;
 mod drawn;
 mod fonts;
 mod glass;
@@ -61,6 +62,7 @@ use ahead::Ahead;
 pub use ahead::Prepared;
 #[cfg(feature = "bench")]
 pub use bench::Change;
+use cover::{Cover, Holds, Look, Patch, Scales};
 use drawn::{Drawn, Stop, Stopping};
 pub use fonts::{CHARACTERS, PanelFonts};
 use glass::{Face, Glass};
@@ -81,6 +83,8 @@ const ACTION: &[u8] = b"ha";
 const SAVED: &str = "Saved values";
 /// The status line's text size, in dp.
 const LINE_SIZE: f32 = 18.0;
+/// The room above and below it, in dp.
+const LINE_GAP: f32 = 4.0;
 
 /// What came of a [`WallPanel::draw`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,8 +224,14 @@ pub struct WallPanel<C> {
     trouble: String,
     /// The line made of these.
     line: String,
-    /// The status line changed since it was drawn.
+    /// All of the screen is to be drawn anew.
     is_stale: bool,
+    /// What is on top of the document: of the overlay, and the line.
+    cover: Cover<C>,
+    /// Which document the frame drawn last and the one on the glass have, by `documents`. None for a
+    /// list, or one laid out for another scale.
+    drawn_document: Option<u32>,
+    shown_document: Option<u32>,
     is_post_waiting: bool,
     /// The last request made only asks for what has changed.
     is_polling: bool,
@@ -296,6 +306,9 @@ impl<C: PanelColor> WallPanel<C> {
             trouble: String::new(),
             line: String::new(),
             is_stale: true,
+            cover: Cover::default(),
+            drawn_document: None,
+            shown_document: None,
             is_post_waiting: false,
             is_polling: false,
             has_pictures: false,
@@ -498,7 +511,6 @@ impl<C: PanelColor> WallPanel<C> {
         self.ahead = [None, None];
         self.prepared = [None; 2];
         self.client.set_keeps_bar(keeps_bar);
-        self.is_stale = true;
         self.take_events();
     }
 
@@ -518,6 +530,7 @@ impl<C: PanelColor> WallPanel<C> {
         self.ahead = [None, None];
         self.prepared = [None; 2];
         self.is_stale = true;
+        self.shown_document = None;
     }
 
     /// The screen's size in dp.
@@ -691,10 +704,8 @@ impl<C: PanelColor> WallPanel<C> {
                 overlay::Touched::Card => false,
             }
         };
-        let mut is_hiding = false;
         if touch.phase == TouchPhase::Down && !self.is_late && !self.overlay.is_pressed() {
-            is_hiding = self.overlay.hide();
-            self.is_stale |= is_hiding;
+            self.overlay.hide();
         }
         if !can_only_swipe && !self.hold.follow(touch, at) {
             return;
@@ -709,9 +720,6 @@ impl<C: PanelColor> WallPanel<C> {
             .and_then(|playing| playing.tapped(touch))
         {
             self.marks.down(area, touch);
-            if is_hiding {
-                self.marks.draw_now();
-            }
         } else {
             self.marks.draw_now();
         }
@@ -764,7 +772,6 @@ impl<C: PanelColor> WallPanel<C> {
             |playing: &Playing<C>| !is_saved && playing.takes(at, |what| what != Takes::Scroll);
         if !is_answered && !self.playing.as_ref().is_some_and(answers) {
             self.overlay.show();
-            self.is_stale = true;
         }
     }
 
@@ -915,10 +922,6 @@ impl<C: PanelColor> WallPanel<C> {
         age: u8,
     ) -> Result<Frame, D::Error> {
         self.marks.undo(target)?;
-        let mut target = Drawn {
-            on: target,
-            any: false,
-        };
         self.client.set_time(time.monotonic_ms);
         if let Some(picker) = &mut self.picker
             && picker.is_over(time.monotonic_ms)
@@ -927,36 +930,52 @@ impl<C: PanelColor> WallPanel<C> {
             self.is_stale = true;
         }
         if let Some(picker) = &self.picker {
+            let mut drawn = Drawn::new(target, &mut self.cover, Holds::Nothing);
             if core::mem::take(&mut self.is_stale) {
                 let in_use = in_use(&self.client, picker.list());
-                picker.draw(in_use, self.scale, &mut target, fonts)?;
+                picker.draw(in_use, self.scale, &mut drawn, fonts)?;
+                self.drawn_document = None;
             }
             return Ok(Frame {
-                is_drawn: target.any,
+                is_drawn: drawn.any,
                 next: NextFrame::In(picker.wait(time.monotonic_ms)),
             });
         }
         if let Some(start) = self.hold.at(time.monotonic_ms) {
             self.open_details(start);
         }
-        // What was drawn ahead is there at once.
-        let can_wait = self.since_turn != SinceTurn::Showing
+        let mut cover = core::mem::take(&mut self.cover);
+        let done = self.draw_document(time, target, fonts, age, &mut cover);
+        self.cover = cover;
+        done
+    }
+
+    fn draw_document<D: ReadPixels<Color = C>, F: Fonts>(
+        &mut self,
+        time: Time,
+        target: &mut D,
+        fonts: &F,
+        age: u8,
+        cover: &mut Cover<C>,
+    ) -> Result<Frame, D::Error> {
+        let scales = [self.scale, self.font_scale];
+        // This frame was drawn ahead, and is right but for the overlay.
+        let is_turned = self.since_turn == SinceTurn::Showing;
+        let can_wait = !is_turned
             && self
                 .marks
                 .can_wait(time.monotonic_ms, self.client.is_behind());
         if can_wait {
+            let mut is_drawn = false;
+            if !cover.is_two && self.drawn_document == Some(self.documents) {
+                let wanted = self.patches(time, false, fonts);
+                let (height, how) = (self.document_height(), (scales, true));
+                is_drawn = cover.paint_drawn(wanted, height, how, target, fonts)?;
+            }
             return Ok(Frame {
-                is_drawn: false,
+                is_drawn,
                 next: NextFrame::In(marks::COMES_ROUND),
             });
-        }
-        self.is_stale |= self.overlay.expire(time.monotonic_ms);
-        // This frame was drawn ahead, and is right but for the bar.
-        let is_turned = self.since_turn == SinceTurn::Showing;
-        if self.overlay.has_bar() {
-            let bar = self.bar();
-            let is_new = self.overlay.say(bar);
-            self.is_stale |= is_new && (!is_turned || self.overlay.is_out());
         }
         let is_stale = core::mem::take(&mut self.is_stale);
         // A host that has made its other frame the same since says 1.
@@ -965,6 +984,13 @@ impl<C: PanelColor> WallPanel<C> {
         } else {
             age
         };
+        let holds = match age {
+            0 => Holds::Nothing,
+            _ if is_turned || !cover.is_two => Holds::Own,
+            1 => Holds::Glass,
+            _ => Holds::Older,
+        };
+        let mut drawn = Drawn::new(target, cover, holds);
         let mut next = NextFrame::Idle;
         if let Some(playing) = &mut self.playing {
             if is_stale {
@@ -985,7 +1011,7 @@ impl<C: PanelColor> WallPanel<C> {
                 self.has_pictures = step != Decoding::Nothing;
             }
             let mut stopping = Stopping {
-                on: &mut target,
+                on: &mut drawn,
                 // What was drawn ahead is shown in any case.
                 stops: if is_turned { || false } else { self.is_touched },
             };
@@ -1002,52 +1028,48 @@ impl<C: PanelColor> WallPanel<C> {
                 }
             };
             // Now it is known how large they are. The frame is shown before one is decoded.
-            self.has_pictures |= target.any && playing.live.pictures().next().is_some();
+            self.has_pictures |= drawn.any && playing.live.pictures().next().is_some();
             if self.has_pictures {
                 next = NextFrame::Now;
             }
             self.post_actions();
         } else if is_stale {
-            target.clear(C::from_rgb8(0, 0, 0))?;
+            drawn.clear(C::from_rgb8(0, 0, 0))?;
         }
-        // The document knows nothing of these, so each frame it draws needs them again.
-        let is_new = target.any;
-        if is_new || (is_turned && self.overlay.has_bar()) {
-            if !self.overlay.has_bar() {
-                self.clear_below(&mut target)?;
+        let (is_new, bottom) = (drawn.any, drawn.bottom);
+        let height = self.document_height();
+        if is_new {
+            if is_stale || bottom > height as i32 {
+                cover.forget_apart();
             }
-            if self.overlay.is_out() {
-                let areas = self.tappable();
-                if self.overlay.outline(areas) && !is_stale {
-                    // The frame may have kept what was outlined before.
-                    self.is_stale = true;
-                    next = NextFrame::Now;
-                }
-            }
-            let (scale, font_scale) = (self.scale, self.font_scale);
-            self.overlay.draw(scale, font_scale, &mut target, fonts)?;
-            // One drawn ahead has the line, and may be on the glass already, beside the last one.
-            if is_new {
-                let bar = if self.overlay.has_bar() { BAR } else { 0.0 };
-                draw_line(
-                    self.status(),
-                    [self.scale, self.font_scale],
-                    bar,
-                    &mut target,
-                    fonts,
-                )?;
+            if !self.overlay.keeps_bar() {
+                self.clear_below(target)?;
             }
         }
-        if target.any {
+        // The document knows nothing of these, so each frame it draws needs them again. Without one,
+        // they go on the glass, if there are two.
+        let wanted = self.patches(time, is_new, fonts);
+        let mut is_drawn = is_new;
+        if is_new || is_turned || !cover.is_two {
+            // One drawn ahead may be on the glass already, beside the last one.
+            let how = (scales, !is_new);
+            is_drawn |= cover.paint_drawn(wanted, height, how, target, fonts)?;
+        } else if self.is_on_glass() && !cover.is_shown(&wanted) {
+            next = NextFrame::Now;
+        }
+        if is_drawn || is_turned {
+            self.drawn_document = Some(self.documents);
+        }
+        if is_drawn {
             let now = Some(time.monotonic_ms);
-            self.marks.paint(Which::Drawn, target.on, self.scale, now)?;
+            self.marks.paint(Which::Drawn, target, self.scale, now)?;
         }
-        if target.any || is_turned || self.has_pictures {
+        if is_drawn || is_turned || self.has_pictures {
             self.client.screen_busy();
         }
         self.since_turn = match self.since_turn {
             SinceTurn::Showing => SinceTurn::Shown,
-            SinceTurn::Shown if !target.any => SinceTurn::Shown,
+            SinceTurn::Shown if !is_drawn => SinceTurn::Shown,
             _ => SinceTurn::Drawn,
         };
         // A finger that doesn't move brings no touches, so the host has to come round for it.
@@ -1064,14 +1086,44 @@ impl<C: PanelColor> WallPanel<C> {
                 NextFrame::Idle => NextFrame::In(wait),
             };
         }
-        Ok(Frame {
-            is_drawn: target.any,
-            next,
-        })
+        Ok(Frame { is_drawn, next })
+    }
+
+    /// What is to be on top of the document now. `is_new` if that was just drawn.
+    fn patches<F: Fonts>(&mut self, time: Time, is_new: bool, fonts: &F) -> Vec<Patch> {
+        self.overlay.expire(time.monotonic_ms);
+        if self.overlay.has_bar() {
+            let bar = self.bar();
+            self.overlay.say(bar);
+        }
+        if self.overlay.needs_outline() || is_new && self.overlay.is_out() {
+            let areas = self.tappable();
+            self.overlay.outline(areas);
+        }
+        let mut patches = self.overlay.patches(self.size, self.scale);
+        let bar = if self.overlay.has_bar() { BAR } else { 0.0 };
+        let scales = [self.scale, self.font_scale];
+        patches.extend(line_patch(self.status(), scales, bar, self.size, fonts));
+        patches
+    }
+
+    /// How much of the screen the document takes, in pixels.
+    fn document_height(&self) -> u32 {
+        let playing = self.playing.as_ref();
+        playing.map_or(self.size.height, |playing| playing.height)
+    }
+
+    /// Whether the document is on the glass, and nothing else: what is on top of it can change there.
+    fn is_on_glass(&self) -> bool {
+        self.picker.is_none()
+            && self.slid.is_none()
+            && self.since_turn != SinceTurn::Showing
+            && self.shown_document == Some(self.documents)
     }
 
     /// Marks what a finger is on or has tapped, in the frame that is `shown`: a document takes too long
-    /// to draw for somebody who waits to see whether the panel felt it. True if that changed.
+    /// to draw for somebody who waits to see whether the panel felt it. The bar, the outlines and the
+    /// status line come and go there too. True if anything changed.
     ///
     /// A host calls it right after it has passed touches on, and before it draws. One with two frames
     /// also says when they have changed places, with [`swapped`](Self::swapped), and doesn't copy one
@@ -1081,12 +1133,24 @@ impl<C: PanelColor> WallPanel<C> {
     /// # Errors
     ///
     /// Whatever `shown` fails with.
-    pub fn mark<D: ReadPixels<Color = C>>(
+    pub fn mark<D: ReadPixels<Color = C>, F: Fonts>(
         &mut self,
         time: Time,
         shown: &mut D,
+        fonts: &F,
     ) -> Result<bool, D::Error> {
-        self.mark_in(Which::Shown, time, shown)
+        let mut is_new = false;
+        if self.is_on_glass() {
+            let wanted = self.patches(time, false, fonts);
+            if !self.cover.is_shown(&wanted) {
+                // They are on top of that.
+                self.marks.lift(shown)?;
+                let (height, scales) = (self.document_height(), [self.scale, self.font_scale]);
+                is_new = (self.cover).paint_shown(wanted, height, scales, shown, fonts)?;
+                self.client.screen_busy();
+            }
+        }
+        Ok(self.mark_in(Which::Shown, time, shown)? || is_new)
     }
 
     /// The same for a host with a single frame, which it shows as it is drawn.
@@ -1133,7 +1197,9 @@ impl<C: PanelColor> WallPanel<C> {
     ///
     /// Whatever `next` fails with.
     pub fn swapped<D: DrawTarget<Color = C>>(&mut self, next: &mut D) -> Result<(), D::Error> {
-        self.marks.swapped(next)
+        self.shown_document = self.drawn_document;
+        self.marks.swapped(next)?;
+        self.cover.swapped(next)
     }
 
     /// Clears what a document leaves free that was made for the room above the bar, when the bar has
@@ -1250,8 +1316,8 @@ impl<C: PanelColor> WallPanel<C> {
                 Err(problem) => problem,
             }
         };
-        // Neither is drawn ahead.
-        self.is_stale |= self.overlay.is_out() || self.picker.is_some();
+        // It isn't drawn ahead.
+        self.is_stale |= self.picker.is_some();
         self.set_line(|panel| panel.problem = problem);
     }
 
@@ -1277,9 +1343,7 @@ impl<C: PanelColor> WallPanel<C> {
 
     fn set_line(&mut self, change: impl FnOnce(&mut Self)) {
         change(self);
-        let line = self.make_line();
-        self.is_stale |= line != self.line;
-        self.line = line;
+        self.line = self.make_line();
     }
 }
 
@@ -1297,31 +1361,42 @@ fn note<C>(loaded: &mut BTreeMap<String, String>, sha: &str, playing: &Result<Pl
     loaded.insert(sha.into(), why);
 }
 
-/// Writes the status along the bottom, or over a bar of this height there, as much of it as fits.
-pub(crate) fn draw_line<D: DrawTarget<Color: PanelColor>, F: Fonts>(
+/// The status along the bottom, or over a bar of this height there.
+pub(crate) fn line_patch<F: Fonts>(
     line: &str,
-    [scale, font_scale]: [f32; 2],
+    [scale, font_scale]: Scales,
     bar: f32,
+    screen: Size,
+    fonts: &F,
+) -> Option<Patch> {
+    if line.is_empty() {
+        return None;
+    }
+    let metrics = fonts.metrics(&overlay::font(LINE_SIZE * scale * font_scale));
+    let height = (metrics.ascent + metrics.descent) as u32;
+    let room = height.saturating_add((2.0 * LINE_GAP * scale) as u32);
+    let bottom = screen.height.saturating_sub((bar * scale) as u32);
+    let top = bottom.saturating_sub(room);
+    let size = Size::new(screen.width, bottom.saturating_sub(top));
+    Some(Patch {
+        area: Rectangle::new(Point::new(0, top as i32), size),
+        look: Look::Line(line.into()),
+    })
+}
+
+/// Writes it there, as much of it as fits.
+pub(crate) fn write_line<D: DrawTarget<Color: PanelColor>, F: Fonts>(
+    line: &str,
+    area: Rectangle,
+    [scale, font_scale]: Scales,
     target: &mut D,
     fonts: &F,
 ) -> Result<(), D::Error> {
-    if line.is_empty() {
-        return Ok(());
-    }
     let font = overlay::font(LINE_SIZE * scale * font_scale);
-    let (metrics, area) = (fonts.metrics(&font), target.bounding_box());
-    let height = (metrics.ascent + metrics.descent) as u32;
-    let gap = 4.0 * scale;
-    let room = height.saturating_add((2.0 * gap) as u32);
-    let bottom = area.size.height.saturating_sub((bar * scale) as u32);
-    let top = bottom.saturating_sub(room);
-    let band = Rectangle::new(
-        Point::new(0, top as i32),
-        Size::new(area.size.width, bottom.saturating_sub(top)),
-    );
-    target.fill_solid(&band, D::Color::from_rgb8(0x20, 0x20, 0x20))?;
+    let gap = LINE_GAP * scale;
+    target.fill_solid(&area, D::Color::from_rgb8(0x20, 0x20, 0x20))?;
     let across = [2.0 * gap, area.size.width as f32];
-    let baseline = top as f32 + gap + metrics.ascent;
+    let baseline = area.top_left.y as f32 + gap + fonts.metrics(&font).ascent;
     overlay::write(line, &font, across, baseline, target, fonts)
 }
 

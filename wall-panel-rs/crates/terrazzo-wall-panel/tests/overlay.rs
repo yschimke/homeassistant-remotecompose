@@ -635,12 +635,13 @@ fn two_buffers_that_swap_show_the_same_as_one() {
         step(&mut panel);
         // More than once, so that each buffer has been the older one.
         for ms in ms..ms + 3 {
-            let one_drew = draw(&mut one, &mut screen, ms).is_drawn;
+            draw(&mut one, &mut screen, ms);
             let fonts = PanelFonts::new(MonoFonts);
+            let Ok(_) = panel.mark(Time::at(ms), &mut buffers[0], &fonts);
             let Ok(frame) = panel.draw(Time::at(ms), &mut buffers[1], &fonts, 2);
-            assert_eq!(frame.is_drawn, one_drew, "at {ms} ms");
             if frame.is_drawn {
                 buffers.swap(0, 1);
+                let Ok(()) = panel.swapped(&mut buffers[1]);
             }
             assert!(buffers[0].pixels == screen.pixels, "at {ms} ms");
         }

@@ -51,6 +51,8 @@ pub struct Screen {
     pub pixels: Vec<Rgb565>,
     /// Which were painted since this was last cleared.
     pub painted: Vec<bool>,
+    /// Which of them more than once, since this was.
+    pub painted_again: Vec<bool>,
 }
 
 impl Screen {
@@ -60,6 +62,7 @@ impl Screen {
             size: Size::new(width, height),
             pixels: vec![Rgb565::new(31, 0, 31); count],
             painted: vec![false; count],
+            painted_again: vec![false; count],
         }
     }
 
@@ -97,6 +100,7 @@ impl DrawTarget for Screen {
                 if x < self.size.width && y < self.size.height {
                     let at = (y * self.size.width + x) as usize;
                     self.pixels[at] = color;
+                    self.painted_again[at] |= self.painted[at];
                     self.painted[at] = true;
                 }
             }

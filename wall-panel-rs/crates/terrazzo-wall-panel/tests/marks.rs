@@ -41,7 +41,7 @@ impl Frames {
     /// The time it takes to see a touch: nothing is drawn but the mark.
     fn mark(&mut self, panel: &mut WallPanel<Rgb565>, ms: u64) -> bool {
         self.shown.painted.fill(false);
-        let Ok(is_new) = panel.mark(Time::at(ms), &mut self.shown);
+        let Ok(is_new) = panel.mark(Time::at(ms), &mut self.shown, &PanelFonts::new(MonoFonts));
         is_new
     }
 
@@ -141,6 +141,10 @@ fn a_tap_that_fails_says_so_for_a_while() {
     panel.handle(&request, 0, b"");
     assert!(frames.mark(&mut panel, 400));
     assert!(frames.shown.pixels != sending && frames.shown.pixels != clean);
+    // The status line is there too, until something is answered.
+    assert!(!panel.status().is_empty());
+    change(&mut panel, "{}");
+    assert_eq!(panel.status(), "");
     assert!(frames.mark(&mut panel, 3400));
     assert!(frames.shown.pixels == clean);
 }
@@ -338,8 +342,8 @@ fn a_finger_that_comes_down_stops_what_is_being_drawn() {
 fn a_card_is_drawn_once_a_tap_has_changed_it_and_not_before() {
     let (mut panel, mut frames, _) = tile();
     let drawn = frames.drawn;
+    change(&mut panel, r#"{"light.s0.name": "Hall"}"#);
     tap(&mut panel, 200.0, 28.0);
-    panel.say("The card is to be drawn");
     frames.turn(&mut panel, 100);
     frames.turn(&mut panel, 120);
     let request = next_post(&mut panel);
@@ -355,8 +359,8 @@ fn a_card_is_drawn_once_a_tap_has_changed_it_and_not_before() {
 fn a_card_waits_for_a_tap_only_for_a_moment() {
     let (mut panel, mut frames, _) = tile();
     let drawn = frames.drawn;
+    change(&mut panel, r#"{"light.s0.name": "Hall"}"#);
     tap(&mut panel, 200.0, 28.0);
-    panel.say("The card is to be drawn");
     for ms in [100, 250, 399] {
         frames.turn(&mut panel, ms);
         assert_eq!(frames.drawn, drawn, "{ms}");
@@ -370,7 +374,7 @@ fn a_card_doesnt_wait_for_a_swipe() {
     let (mut panel, mut frames, _) = tile();
     let drawn = frames.drawn;
     touch(&mut panel, TouchPhase::Down, 200.0, 28.0);
-    panel.say("The card is to be drawn");
+    change(&mut panel, r#"{"light.s0.name": "Hall"}"#);
     frames.turn(&mut panel, 100);
     assert_eq!(frames.drawn, drawn);
     touch(&mut panel, TouchPhase::Drag, 260.0, 28.0);
