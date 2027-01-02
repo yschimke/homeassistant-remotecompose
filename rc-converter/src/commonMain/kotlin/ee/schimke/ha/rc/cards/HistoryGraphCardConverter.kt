@@ -252,7 +252,20 @@ internal fun historyRowNames(card: CardConfig, snapshot: HaSnapshot): List<Strin
       ?: id
   }
 
-private val TEMPLATE_CONFIG_KEYS = setOf("type", "title", "entities", "hours_to_show")
+/**
+ * The keys a card may have and still have a design. Each line is drawn over its own range, so the
+ * limits of a shared y-axis (`min_y_axis`, `max_y_axis`, `fit_y_data`) change nothing it draws.
+ */
+private val TEMPLATE_CONFIG_KEYS =
+  setOf(
+    "type",
+    "title",
+    "entities",
+    "hours_to_show",
+    "min_y_axis",
+    "max_y_axis",
+    "fit_y_data",
+  )
 /** [SeriesDesign.HAS_DATA] of a row that draws a bar of states. */
 private const val STATE_BAR = 2
 private const val HAS_TITLE = "has_title"

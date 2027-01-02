@@ -998,7 +998,8 @@ class OwnDesignsTest(PanelTest):
         self.heights = {'user:door': 533}
         again = self.poll(self.poll()['cursor'])
         self.assertTrue(again['reset'])
-        self.assertEqual(2, len(again['screens']), again['screens'])
+        # In half the width, with the tile in the other half.
+        self.assertEqual(['v0.g533c2-i0k0n0i1k1n0'], again['screens'])
 
     def test_panels_with_other_text_sizes_do_not_repack_each_other(self):
         cursors = {}

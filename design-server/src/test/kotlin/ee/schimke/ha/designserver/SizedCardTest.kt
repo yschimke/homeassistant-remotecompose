@@ -4,8 +4,10 @@ import de.infix.testBalloon.framework.core.TestConfig
 import de.infix.testBalloon.framework.core.testScope
 import de.infix.testBalloon.framework.core.testSuite
 import ee.schimke.composeai.rcplayer.edit.namedVariables
+import ee.schimke.composeai.rcplayer.protocol.RcCoreText
 import ee.schimke.composeai.rcplayer.protocol.RcDocumentCodec
 import ee.schimke.composeai.rcplayer.protocol.RcTextData
+import ee.schimke.composeai.rcplayer.protocol.RcTextLayout
 import ee.schimke.ha.client.design.DesignPublisher
 import java.io.File
 import java.nio.file.Files
@@ -17,6 +19,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -67,6 +70,26 @@ val SizedCardTest by
         "sensor" to card("sensor", "sensor.humidity"),
       )) {
       test("a $what can have a size") { assertTrue(drawn(sized(262, 120, card)).first.exact) }
+    }
+
+    test("a tile that says it is unavailable has no label over its name") {
+      val (match, bytes) = drawn(sized(262, 130, card("tile", "light.gone")), "expressive")
+      assertEquals("Gone", match.bindings["light.s0.name"]?.content)
+      val drawn = RcDocumentCodec.decode(bytes).operations
+      assertEquals(2, drawn.count { it is RcCoreText || it is RcTextLayout }, "its name and state")
+    }
+
+    test("a graph with limits for its y-axis has the design of one without") {
+      val graph = buildJsonObject {
+        put("type", "history-graph")
+        put("entities", JsonArray(listOf(JsonPrimitive("sensor.humidity"))))
+      }
+      val limits =
+        mapOf("min_y_axis" to -4, "max_y_axis" to 2).mapValues { JsonPrimitive(it.value) }
+      val limited = JsonObject(graph + limits + ("fit_y_data" to JsonPrimitive(true)))
+      val (match, _) = drawn(sized(262, 200, limited))
+      assertTrue(match.exact)
+      assertEquals(drawn(sized(262, 200, graph)).first.sha256, match.sha256)
     }
 
     for ((what, card) in
@@ -127,15 +150,16 @@ private val states = buildJsonObject {
   entity("climate.study", "heat", "Study", *warm)
   entity("climate.attic", "heat", "Attic", *warm)
   entity("light.hall", "on", "Hall")
+  entity("light.gone", "unavailable", "Gone")
   entity("sensor.humidity", "44", "Humidity", "unit_of_measurement" to "%")
 }
 
-private fun request(card: JsonObject): ResolveRequest =
+private fun request(card: JsonObject, style: String = "braun"): ResolveRequest =
   ResolveRequest.parse(
     buildJsonObject {
       put("card", card)
       put("states", states)
-      put("cardStyle", "braun")
+      put("cardStyle", style)
       put("dark", true)
       put(
         "player",
@@ -152,9 +176,9 @@ private fun request(card: JsonObject): ResolveRequest =
     },
   )
 
-private suspend fun drawn(card: JsonObject): Pair<CardMatch, ByteArray> {
+private suspend fun drawn(card: JsonObject, style: String = "braun"): Pair<CardMatch, ByteArray> {
   val generator = generator()
-  val match = assertNotNull(CardResolve.resolveExact(generator, request(card)))
+  val match = assertNotNull(CardResolve.resolveExact(generator, request(card, style)))
   return match to assertNotNull(generator.blob(match.sha256))
 }
 
