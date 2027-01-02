@@ -2169,7 +2169,7 @@ _RICH_TYPES = {"c": None, "n": None, "h": None, "l": None, "t": "thermostat", "u
 # tall as it comes, `h` a heading, `l` a part of a list) and a number: how high it is, or for a list its
 # first row times 100 and how many rows. All that the screen is made from, so that a tap finds the same one.
 RICH_ID = re.compile(
-    r"^v(\d{1,4})\.[fg](\d{1,5})c(\d{1,2})-((?:w\d{1,4})*(?:i\d{1,4}(?:j\d{1,2})?k\d{1,2}[cnhltugs]\d{1,6})+)$"
+    r"^v(\d{1,4})\.[fg](\d{1,5})c(\d{1,2})-((?:w\d{1,4})*(?:i\d{1,4}(?:j\d{1,4})?k\d{1,2}[cnhltugs]\d{1,6})+)$"
 )
 _RICH_CELL = re.compile(r"i(\d+)(?:j(\d+))?k(\d+)([cnhltugs])(\d+)")
 _RICH_BAND = re.compile(r"w(\d+)")
@@ -2380,10 +2380,11 @@ def _rich_cells(cards, width, height, most, skip, apart, config, font_scale, tex
                 add(i, part, child, True)
             continue
         entries = found.get("entities")
-        if found.get("type") == "entities" and isinstance(entries, list) and not conditional:
+        is_list = found.get("type") == "entities" and isinstance(entries, list)
+        if is_list and not conditional and not placed_design(found):
             around = drawn_height({**found, "entities": []}, None, font_scale)
             row = ENTITY_ROW * frame
-            rows = max(1, int((tallest - around) // row))
+            rows = min(max(1, int((tallest - around) // row)), 99)  # Two digits in the id.
             if len(entries) > rows:
                 # As even as they get, so that parts beside each other are as long.
                 pieces = -(-len(entries) // rows)

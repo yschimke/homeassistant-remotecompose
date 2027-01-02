@@ -1730,6 +1730,17 @@ class RichTest(unittest.TestCase):
         (cid,) = self.screens(config, facts={'sensor.damp': 'percent'})
         self.assertRegex(cid, r'j0k\dg')
 
+    def test_a_list_drawn_by_a_design_of_its_own_is_not_cut(self):
+        rows = {'type': 'entities', 'entities': [f'light.l{n}' for n in range(6)], 'design_id': wall.OWN_PREFIX + 'list'}
+        config, ids = self.drawn([{'cards': [rows]}])
+        self.assertEqual([rows], [wall.find_card(config, cid) for cid in ids])
+
+    def test_every_card_of_a_very_large_grid_is_found(self):
+        tiles = [{'type': 'tile', 'entity': f'light.l{n}'} for n in range(102)]
+        config = {'views': [{'type': 'sections', 'sections': [{'cards': [{'type': 'grid', 'cards': tiles}]}]}]}
+        drawn = [entity for cid in self.screens(config) for entity, _ in wall.slot_entries(wall.find_card(config, cid))]
+        self.assertEqual({tile['entity'] for tile in tiles}, set(drawn))
+
     def drawn(self, config, height=320, width=533, font_scale=4 / 3, **more):
         """Each screen of the first view, as its columns (after what goes across it) of what is in them."""
         config = {'views': [{'type': 'sections', 'sections': config}]}
